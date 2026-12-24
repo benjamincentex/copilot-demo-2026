@@ -20,8 +20,8 @@ var L=[
  {n:"AAH Friday Co-op",site:"https://sites.google.com/site/aahfridaycoopinfo/",town:"Austin",type:"coop",tags:["Secular"],ages:"K–12",cost:"Low: membership + class fees",days:["Fri"],sched:"Fridays",d:"Inclusive weekly co-op where every parent helps teach, assist or organize."},
  {n:"Austin Monday Co-op",town:"Austin",type:"coop",tags:["Secular"],ages:"K–12",cost:"Low",days:["Mon"],sched:"Mondays",d:"Parent-taught co-op connected with 4-H."},
  {n:"Agora Community",site:"https://www.facebook.com/agoracommunityfb/",town:"Austin",type:"class",tags:["Secular"],ages:"5+",cost:"Per-class tuition",days:[],d:"Discussion-based classes, a strong fit for intellectually curious teens."},
- {n:"SPARK Austin",site:"https://sparkhomeschool.org/",town:"Austin",type:"coop",tags:["Secular","Nature-based"],ages:"K–8",cost:"Membership + class fees",days:["Mon","Thu"],sched:"Mondays & Thursdays",d:"Nature-based enrichment co-op."},
- {n:"The Hedge School Cooperative",site:"https://www.hedgeschoolcoop.com",town:"Austin",type:"coop",tags:["Secular"],ages:"Grades 8–12",days:[],d:"Inclusive, secular co-op for teens, meeting at Still Waters Retreat Center."},
+ {n:"SPARK Austin",town:"Austin",type:"coop",tags:["Secular","Nature-based"],ages:"K–8",cost:"Membership + class fees",days:["Mon","Thu"],sched:"Mondays & Thursdays",d:"Nature-based enrichment co-op."},
+ {n:"The Hedge School Cooperative",site:"https://www.hedgeschoolcoop.com",town:"Dripping Springs",also:["Austin"],type:"coop",tags:["Secular"],ages:"Grades 8–12",days:[],d:"Inclusive, secular co-op and hybrid microschool for teens in Dripping Springs."},
  {n:"Vine Classical Community",site:"https://www.facebook.com/vineclassicalcommunity/",town:"Austin",type:"coop",tags:["Christian","Classical"],days:["Tue"],sched:"Tuesdays, 25 weeks",d:"Central Austin Scholé group with a 7th-grade Bridge and teen classes."},
  {n:"Studio Preparatory",site:"https://studioprep.org/",town:"Austin",type:"micro",tags:["Christian"],ages:"Elementary–high school",days:[],sched:"Three days a week",d:"Christian Acton Academy affiliate serving families of all faiths."},
  {n:"AHB Community School",site:"https://ahbcs.org",town:"Austin",type:"micro",tags:["Arts"],ages:"K–8",days:[],sched:"Three-day core program",d:"Hybrid homeschool with thematic, hands-on and social-emotional learning."},
@@ -134,7 +134,7 @@ var L=[
  {n:"Longhorn Cavern State Park",site:"https://longhorncavern.com/",town:"Burnet",type:"activity",tags:["Caves","State parks"],days:[],d:"Walking cave tours with geology and Texas history near Burnet."},
  {n:"UT Astronomy Star Parties",site:"https://astronomy.utexas.edu/outreach",town:"Austin",type:"activity",tags:["Stargazing"],cost:"Free",days:[],d:"Free public telescope nights at UT Austin."},
  {n:"Austin Astronomical Society",site:"https://www.austinastro.org/",town:"Austin",type:"activity",tags:["Stargazing"],days:[],d:"Local astronomy club hosting public star parties around the area."},
- {n:"Pollyanna Theatre Company",site:"https://www.pollyannatheatre.org/",town:"Austin",type:"activity",tags:["Theater"],days:[],d:"Original children's theater with weekday school performances."},
+ {n:"Pollyanna Theatre Company",town:"Austin",type:"activity",tags:["Theater"],days:[],d:"Original children's theater with weekday school performances."},
  {n:"Scottish Rite Theater",site:"https://www.scottishritetheater.org/",town:"Austin",type:"activity",tags:["Theater"],days:[],d:"Historic children's theater with family shows and puppetry."},
  {n:"Austin Symphony Orchestra",site:"https://austinsymphony.org/",town:"Austin",type:"activity",tags:["Theater","Music"],days:[],d:"Symphony with young people's concerts and family programs."},
  {n:"Cheeky Monkeys",site:"https://www.cheekymonkeys.us/",town:"Cedar Park",type:"activity",tags:["Kid gyms & play"],days:[],d:"Indoor play center with climbing structures for younger kids."},
@@ -221,7 +221,12 @@ var L=[
  {n:"Austin Steam Train Association",site:"http://www.austinsteamtrain.org/",town:"Cedar Park",type:"activity",tags:["Museums", "Texas history"],days:[],d:"Historic train rides through the Hill Country, with railroad history."},
  {n:"Bastrop County Museum & Visitor Center",site:"https://www.bastropcountyhistoricalsociety.com/",town:"Bastrop area",type:"activity",tags:["Museums", "Texas history"],days:[],d:"Local history museum in historic downtown Bastrop."},
  {n:"German Texan Heritage Society",site:"http://germantexans.org/",town:"Austin",type:"activity",tags:["Museums", "Texas history"],days:[],d:"Historic German Free School and German-Texan heritage downtown."},
- {n:"Georgetown Palace Theatre",site:"http://www.georgetownpalace.com/",town:"Georgetown",type:"activity",tags:["Theater"],days:[],d:"Historic 1926 theater with shows and youth theater classes."}
+ {n:"Georgetown Palace Theatre",site:"http://www.georgetownpalace.com/",town:"Georgetown",type:"activity",tags:["Theater"],days:[],d:"Historic 1926 theater with shows and youth theater classes."},
+ {n:"Hutto Homeschool Co-op",site:"https://huttohomeschoolcoop.weebly.com/",town:"Hutto",type:"coop",tags:["Littles welcome"],ages:"4 through high school",days:["Wed"],sched:"Wednesday afternoons, 8–10 week fall and spring sessions",d:"Family-run co-op with a Little Learners program for 4- and 5-year-olds up through high school classes."},
+ {n:"Rooted & Rising",site:"https://www.rootedrisingcommunity.com/",town:"Dripping Springs",also:["Austin"],type:"coop",tags:["Christian"],ages:"Pre-K–10th grade",days:[],sched:"Weekly community day",d:"Christian homeschool co-op and enrichment program serving Dripping Springs, Driftwood and South Austin."},
+ {n:"Acton Academy Dripping Springs",site:"https://www.actonds.org/",town:"Dripping Springs",type:"micro",tags:[],ages:"Pre-K–12",days:[],d:"Learner-driven Acton microschool in Dripping Springs."},
+ {n:"Apogee Dripping Springs",site:"https://www.apogeedrippingsprings.com/",town:"Dripping Springs",type:"micro",tags:[],ages:"Grades 9–12",days:[],d:"Project-based microschool for high schoolers."},
+ {n:"Dripping Springs Area Homeschool Association",site:"https://www.facebook.com/groups/1088961001136071",town:"Dripping Springs",type:"group",tags:[],days:[],d:"Local network for homeschool families in the Dripping Springs area."}
 ];
 // Demo listing for testing the claim flow; hidden from the public directory.
 L.push({n:"Bluebonnet Test Academy",town:"Leander",type:"coop",tags:["Classical"],ages:"K–8",days:[],test:true,d:"Demo listing for testing the claim and update flow. Not shown to families."});

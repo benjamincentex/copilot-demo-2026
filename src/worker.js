@@ -1,5 +1,5 @@
 import { quoteForDate } from "./quotes.js";
-import { appPageExtras, landingPage, sitemap, llmsTxt } from "./seo.js";
+import { appPageExtras, landingPage, listingPage, sitemap, llmsTxt } from "./seo.js";
 // CenTex Homeschool Hub — API for the directory site.
 // Static pages are served from /public; everything under /api/ runs here.
 //
@@ -392,8 +392,13 @@ async function sendQueuedInvites(env) {
     const lock = await env.DB.prepare("UPDATE claim_invites SET status='sending', sent_at=datetime('now') WHERE id=? AND status='queued'").bind(r.id).run();
     if (!lock.meta.changes) continue;
     const ok = await sendMail(env, r.to_email, r.subject, r.body, null, { replyTo: owner, fromName: "Berkli at CenTex Homeschool Hub" });
-    await env.DB.prepare("UPDATE claim_invites SET status=?, sent_at=datetime('now') WHERE id=?").bind(ok ? "sent" : "failed", r.id).run();
-    ok ? sent++ : failed.push(r.listing);
+    if (!ok) {
+      // Usually means email sending can't reach outside addresses yet. Put it back and stop, so nothing in the queue is used up.
+      await env.DB.prepare("UPDATE claim_invites SET status='queued', sent_at=NULL WHERE id=?").bind(r.id).run();
+      failed.push(r.listing); break;
+    }
+    await env.DB.prepare("UPDATE claim_invites SET status='sent', sent_at=datetime('now') WHERE id=?").bind(r.id).run();
+    sent++;
   }
   const left = (await env.DB.prepare("SELECT COUNT(*) AS n FROM claim_invites WHERE status='queued'").first()).n || 0;
   return { sent, failed, left, perDay };
@@ -497,7 +502,7 @@ const routes = {
     await env.DB.prepare(`UPDATE claim_invites SET status='queued' WHERE token=? AND status='draft' AND id IN (${ph})`).bind(t, ...ids).run();
     const r = await sendQueuedInvites(env);
     const days = Math.ceil(r.left / r.perDay);
-    return reviewPage("Approved", `<h1>✓ Approved ${results.length} invite${results.length === 1 ? "" : "s"}</h1><p>${r.sent} went out just now${r.failed.length ? ` (didn't send: ${r.failed.map(hEsc).join(", ")}; check the owner page for email errors)` : ""}. ${r.left ? `The other ${r.left} go out automatically, ${r.perDay} a day, over the next ${days} day${days === 1 ? "" : "s"}.` : "That's all of them."}</p><p>Claims will arrive in your inbox as "New listing claim" emails to approve. <a href="/api/invites?t=${t}">See the batch</a></p>`);
+    return reviewPage("Approved", `<h1>✓ Approved ${results.length} invite${results.length === 1 ? "" : "s"}</h1><p>${r.sent} went out just now.${r.failed.length ? ` <span class="warn" style="display:block;margin-top:8px">Sending stopped at ${r.failed.map(hEsc).join(", ")}: the email service refused it (see "Email errors" on the owner page). Nothing was lost; the rest stay queued and the site tries again tomorrow.</span>` : ""} ${r.left ? `The other ${r.left} go out automatically, ${r.perDay} a day, over the next ${days} day${days === 1 ? "" : "s"}.` : "That's all of them."}</p><p>Claims will arrive in your inbox as "New listing claim" emails to approve. <a href="/api/invites?t=${t}">See the batch</a></p>`);
   },
   "GET /api/claim/confirm": async (req, env) => {
     const t = clip(new URL(req.url).searchParams.get("t"), 64).replace(/[^a-f0-9]/gi, "");
@@ -1477,7 +1482,7 @@ const routes = {
     const site = dec(meta("og:site_name")).trim();
     const locality = (html.match(/"addressLocality"\s*:\s*"([^"]+)"/) || [])[1] || "";
     const text = dec(html.replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>|<noscript[\s\S]*?<\/noscript>/gi, " ").replace(/<[^>]+>/g, " ")).replace(/\s+/g, " ").trim().slice(0, 5000);
-    const TOWNS = ["Liberty Hill", "Leander", "Cedar Park", "Round Rock", "Pflugerville", "Georgetown", "Austin", "Bastrop area"];
+    const TOWNS = ["Liberty Hill", "Leander", "Cedar Park", "Round Rock", "Pflugerville", "Georgetown", "Austin", "Hutto", "Dripping Springs", "Bastrop area"];
     const TAGS = ["Christian", "Catholic", "Orthodox Christian", "Latter-day Saint", "Jewish", "Muslim", "Interfaith", "Secular", "Classical", "Charlotte Mason", "Nature-based", "STEM", "Arts", "Gifted / 2e", "Littles welcome", "Spanish-speaking",
       "Gymnastics", "Swim", "Martial arts", "Sports", "Baseball", "Soccer", "Climbing", "Skating", "Dance", "Horseback", "Archery & fencing", "Kid gyms & play", "Bowling & mini golf",
       "Music", "Art", "Theater", "Cooking", "Coding", "Makerspace & robotics", "Chess", "Museums", "Texas history", "Zoos & animals", "Nature centers & gardens", "State parks", "Farms & living history", "Caves", "Stargazing", "Libraries", "Outdoor skills", "Clubs & 4-H"];
@@ -1968,7 +1973,7 @@ const SEO = {
   "/community": ["Central Texas Homeschool Community: Find Families & Groups | CenTex Homeschool Hub", "Connect with homeschool families in Austin and Central Texas. Post what you're looking for, share events and meet families nearby."],
   "/jobs": ["Homeschool Tutors & Teaching Jobs in Austin and Central Texas | CenTex Homeschool Hub", "Find homeschool tutors, or co-op, microschool and enrichment teaching jobs, around Austin and Central Texas."],
   "/texas-history": ["Texas History for Homeschoolers: Field Trips, Books, Classes & Printables | CenTex Homeschool Hub", "Teach Texas history at home: an interactive timeline, Central Texas field trips, classes, the best books, free printables, a quiz and a printable Texas history passport."],
-  "/news": ["Texas Homeschool News & Law Updates | CenTex Homeschool Hub", "Plain-language summaries of Texas and national homeschool news, law changes and TEFA updates that matter to Central Texas homeschool families."],
+  "/news": ["Texas Homeschool News This Week: TEFA, New Bills & UIL Updates | CenTex Homeschool Hub", "What changed for Texas homeschool families: TEFA application dates and repeal bills, the 2027 legislative session, UIL access and court rulings, explained in plain language with a link to every source. Updated weekly."],
   "/newsletter": ["Central Texas Homeschool Newsletter | CenTex Homeschool Hub", "A monthly newsletter with homeschool open houses, deadlines, new groups and law changes in Central Texas, plus a short Monday quote to inspire you."],
 };
 async function seoPage(request, env, url) {
@@ -2006,6 +2011,8 @@ export default {
     if (request.method === "GET" || request.method === "HEAD") {
       if (url.pathname === "/sitemap.xml") return new Response(await sitemap(env), { headers: { "content-type": "application/xml; charset=utf-8", "cache-control": "public, max-age=3600" } });
       if (url.pathname === "/llms.txt") return new Response(await llmsTxt(env), { headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "public, max-age=3600" } });
+      const li = url.pathname.match(/^\/listing\/([a-z0-9-]+)\/?$/);
+      if (li) { const html = await listingPage(env, li[1]); return html ? new Response(html, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "public, max-age=1800" } }) : Response.redirect(`${url.origin}/directory`, 301); }
       const lp = url.pathname.match(/^\/homeschool\/([a-z-]+)\/?$/);
       if (lp) { const html = await landingPage(env, lp[1]); return html ? new Response(html, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "public, max-age=1800" } }) : Response.redirect(`${url.origin}/directory`, 301); }
     }

@@ -398,6 +398,14 @@ const SIGNIN_LINK=(()=>{ const m=(location.hash||"").match(/^#signin=(\d{6})&e=(
 if(SIGNIN_LINK){ $("s-email").value=SIGNIN_LINK.email; $("codeForm").hidden=true; $("verifyForm").hidden=false; $("s-code").value=SIGNIN_LINK.code;
   setStatus("verifyStatus","ok","Your code is filled in. Tap Sign in."); setTimeout(()=>$("verifyForm").querySelector("button[type=submit]").focus(),0); }
 const wanted=decodeURIComponent((location.hash||"").slice(1)); if(wanted&&bySlug()[wanted]) $("c-listing").value=wanted;
+// Arriving from a claim invite (leaders.html#<listing>): put "Claim <name>" and the sign-in box at the very top.
+const WANTED=wanted&&bySlug()[wanted];
+if(WANTED){
+  const box=$("signinBox"), top=document.querySelector("section .intro");
+  box.querySelector("h2").textContent=`Claim ${WANTED.n}`;
+  box.querySelector("h2").insertAdjacentHTML("afterend",`<p class="where" style="margin:4px 0 12px">Free, about 2 minutes. Enter the email you use for ${esc(WANTED.n)} and we'll send a 6-digit code. No password needed.</p>`);
+  box.style.borderColor="var(--oak)"; top.before(box);
+}
 
 $("codeForm").addEventListener("submit",async e=>{
   e.preventDefault(); const email=$("s-email").value.trim();
@@ -498,6 +506,7 @@ async function load(){
   if(o.ok){ overrides=o.overrides||{}; (o.custom||[]).forEach(c=>{ if(!L.some(x=>x.slug===c.slug)) L.push(c); }); }
   if(!m.ok||!m.signedIn){$("signinBox").hidden=false;$("account").hidden=true;return;}
   me=m; $("signinBox").hidden=true; loadQs(); loadEv(); $("account").hidden=false; $("whoami").textContent=m.email;
+  if(WANTED&&!m.owned.includes(wanted)&&!load.claimShown){ load.claimShown=1; setTimeout(()=>{ const f=$("claimForm"); if(f&&f.offsetParent){ f.scrollIntoView({behavior:"smooth",block:"center"}); } },200); }
   const map=bySlug();
   $("myListings").innerHTML=m.owned.length?m.owned.filter(id=>map[id]).map(id=>editor(map[id])).join(""):`<div class="box"><h2>Your listings</h2><p class="where" style="margin:0">You don't manage any listings yet. Claim yours below.</p></div>`;
   { const h=decodeURIComponent((location.hash||"").slice(1)); const f=h&&document.querySelector(`#myListings [data-slug="${CSS.escape(h)}"]`); if(f&&!load.scrolled){ load.scrolled=1; setTimeout(()=>f.scrollIntoView({behavior:"smooth",block:"start"}),150); } }

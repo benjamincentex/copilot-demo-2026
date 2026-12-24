@@ -1090,8 +1090,8 @@ html{scroll-behavior:smooth}
   <div class="signbar" id="footBar" data-signbar="newsletter"></div>
   <footer>
     <a href="/leaders.html" class="where">For schools, families &amp; teachers</a>
-    <span>CenTex Homeschool Hub · Liberty Hill, Leander, Cedar Park, Round Rock, Pflugerville, Georgetown, Austin</span>
-    <nav aria-label="Homeschooling by town" class="where" style="font-size:14px">Homeschool groups by town: <a href="/homeschool/liberty-hill">Liberty Hill</a> · <a href="/homeschool/leander">Leander</a> · <a href="/homeschool/cedar-park">Cedar Park</a> · <a href="/homeschool/georgetown">Georgetown</a> · <a href="/homeschool/round-rock">Round Rock</a> · <a href="/homeschool/pflugerville">Pflugerville</a> · <a href="/homeschool/austin">Austin</a> · <a href="/homeschool/bastrop">Bastrop</a> · By type: <a href="/homeschool/co-ops">co-ops</a> · <a href="/homeschool/microschools">microschools</a> · <a href="/homeschool/classes">classes &amp; tutors</a> · <a href="/homeschool/support-groups">support groups</a></nav>
+    <span>CenTex Homeschool Hub · Liberty Hill, Leander, Cedar Park, Round Rock, Pflugerville, Georgetown, Hutto, Austin, Dripping Springs</span>
+    <nav aria-label="Homeschooling by town" class="where" style="font-size:14px">Homeschool groups by town: <a href="/homeschool/liberty-hill">Liberty Hill</a> · <a href="/homeschool/leander">Leander</a> · <a href="/homeschool/cedar-park">Cedar Park</a> · <a href="/homeschool/georgetown">Georgetown</a> · <a href="/homeschool/round-rock">Round Rock</a> · <a href="/homeschool/pflugerville">Pflugerville</a> · <a href="/homeschool/austin">Austin</a> · <a href="/homeschool/hutto">Hutto</a> · <a href="/homeschool/dripping-springs">Dripping Springs</a> · <a href="/homeschool/bastrop">Bastrop</a> · By type: <a href="/homeschool/co-ops">co-ops</a> · <a href="/homeschool/microschools">microschools</a> · <a href="/homeschool/classes">classes &amp; tutors</a> · <a href="/homeschool/support-groups">support groups</a></nav>
     <span>Listings marked "Unclaimed" come from public sources and haven't been confirmed by the group yet.</span>
     <button class="sharebtn" type="button" data-sharepage>Share this site with a friend</button>
     <div data-social></div>
@@ -1151,7 +1151,7 @@ window.addEventListener("popstate",()=>showView());
 function initPages(){ const h=location.hash.slice(1); if(viewOf(location.pathname)==="home"&&LEGACY[h]) history.replaceState(null,"",LEGACY[h]); showView(); }
 
 const TYPES={coop:["Co-op","t-coop"],group:["Support group","t-group"],class:["Class","t-class"],micro:["Microschool / hybrid","t-micro"],tutor:["Tutor","t-tutor"],activity:["Activity","t-act"]};
-const TOWNS=["All","Liberty Hill","Leander","Cedar Park","Round Rock","Pflugerville","Georgetown","Austin","Bastrop area"];
+const TOWNS=["All","Liberty Hill","Leander","Cedar Park","Round Rock","Pflugerville","Georgetown","Austin","Hutto","Dripping Springs","Bastrop area"];
 // Availability per listing: s = open | waitlist | full | opens | unknown; "opens" also takes when:"March 2027".
 // Everything starts unknown until a group leader confirms it.
 L.forEach(x=>{ if(!x.avail) x.avail={s:"unknown"}; });
