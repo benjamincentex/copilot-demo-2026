@@ -1,4 +1,5 @@
 import { quoteForDate } from "./quotes.js";
+import { appPageExtras, landingPage, sitemap, llmsTxt } from "./seo.js";
 // CenTex Homeschool Hub — API for the directory site.
 // Static pages are served from /public; everything under /api/ runs here.
 //
@@ -1963,15 +1964,21 @@ async function seoPage(request, env, url) {
   if (!meta || !(res.headers.get("content-type") || "").includes("text/html")) return res;
   const canon = "https://centexhomeschool.org" + (url.pathname.replace(/\/+$/, "") || "/");
   const esc = (t) => t.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
+  const path = url.pathname.replace(/\/+$/, "") || "/";
+  // Server-rendered listings, events and news (for crawlers that don't run JavaScript) plus schema.org data for this page.
+  let extras = { ld: [], fill: {} };
+  try { extras = await appPageExtras(env, path, path === "/resources" ? await res.clone().text() : ""); } catch (e) { console.error("seo extras", e && e.message); }
+  const pageLd = extras.ld.length ? `<script type="application/ld+json">${JSON.stringify({ "@context": "https://schema.org", "@graph": extras.ld }).replace(/</g, "\\u003c")}</script>` : "";
   const ld = url.pathname === "/" ? `<script type="application/ld+json">${JSON.stringify({ "@context": "https://schema.org", "@graph": [
     { "@type": "WebSite", name: "CenTex Homeschool Hub", url: "https://centexhomeschool.org/", potentialAction: { "@type": "SearchAction", target: "https://centexhomeschool.org/directory?q={search_term_string}", "query-input": "required name=search_term_string" } },
     { "@type": "Organization", name: "CenTex Homeschool Hub", url: "https://centexhomeschool.org/", logo: "https://centexhomeschool.org/social/facebook-post.jpg", areaServed: ["Austin", "Leander", "Cedar Park", "Liberty Hill", "Round Rock", "Pflugerville", "Georgetown", "Central Texas"].map((n) => ({ "@type": "Place", name: n })) },
   ] })}</script>` : "";
-  return new HTMLRewriter()
+  let rw = new HTMLRewriter()
     .on("title", { element(e) { e.setInnerContent(meta[0]); } })
     .on('meta[name="description"]', { element(e) { e.setAttribute("content", meta[1]); } })
-    .on("head", { element(e) { e.append(`<link rel="canonical" href="${canon}"><meta property="og:type" content="website"><meta property="og:site_name" content="CenTex Homeschool Hub"><meta property="og:title" content="${esc(meta[0])}"><meta property="og:description" content="${esc(meta[1])}"><meta property="og:url" content="${canon}"><meta property="og:image" content="https://centexhomeschool.org/social/facebook-post.jpg"><meta name="twitter:card" content="summary_large_image">${ld}`, { html: true }); } })
-    .transform(res);
+    .on("head", { element(e) { e.append(`<link rel="canonical" href="${canon}"><meta property="og:type" content="website"><meta property="og:site_name" content="CenTex Homeschool Hub"><meta property="og:title" content="${esc(meta[0])}"><meta property="og:description" content="${esc(meta[1])}"><meta property="og:url" content="${canon}"><meta property="og:image" content="https://centexhomeschool.org/social/facebook-post.jpg"><meta name="twitter:card" content="summary_large_image">${ld}${pageLd}`, { html: true }); } });
+  for (const [id, html] of Object.entries(extras.fill)) if (html) rw = rw.on(`#${id}`, { element(e) { e.setInnerContent(html, { html: true }); } });
+  return rw.transform(res);
 }
 
 export default {
@@ -1983,6 +1990,12 @@ export default {
 
   async fetch(request, env) {
     const url = new URL(request.url);
+    if (request.method === "GET" || request.method === "HEAD") {
+      if (url.pathname === "/sitemap.xml") return new Response(await sitemap(env), { headers: { "content-type": "application/xml; charset=utf-8", "cache-control": "public, max-age=3600" } });
+      if (url.pathname === "/llms.txt") return new Response(await llmsTxt(env), { headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "public, max-age=3600" } });
+      const lp = url.pathname.match(/^\/homeschool\/([a-z-]+)\/?$/);
+      if (lp) { const html = await landingPage(env, lp[1]); return html ? new Response(html, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "public, max-age=1800" } }) : Response.redirect(`${url.origin}/directory`, 301); }
+    }
     if (!url.pathname.startsWith("/api/")) return seoPage(request, env, url);
     const pm = request.method === "GET" && url.pathname.match(/^\/api\/photo\/spotlight\/(\d+)$/);
     if (pm) {

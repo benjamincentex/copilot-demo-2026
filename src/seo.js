@@ -1,0 +1,254 @@
+// Search engine and AI-answer visibility (SEO / AEO).
+// Most AI crawlers don't run JavaScript, so everything here is rendered on the server:
+// town and topic pages, structured data (schema.org JSON-LD), a dynamic sitemap and llms.txt.
+
+export const SITE = "https://centexhomeschool.org";
+const esc = (t) => String(t == null ? "" : t).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+export const slugify = (s) => String(s).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 120);
+const ld = (obj) => `<script type="application/ld+json">${JSON.stringify(obj).replace(/</g, "\\u003c")}</script>`;
+
+const TYPE_LABEL = { coop: "Co-op", group: "Support group", class: "Classes", micro: "Microschool or hybrid school", tutor: "Tutor", activity: "Activity or field trip" };
+const TYPE_SCHEMA = { coop: "EducationalOrganization", group: "Organization", class: "EducationalOrganization", micro: "School", tutor: "EducationalOrganization", activity: "LocalBusiness" };
+const TYPE_PLURAL = { coop: "Co-ops", group: "Support groups", class: "Classes", micro: "Microschools and hybrid schools", tutor: "Tutors", activity: "Activities and field trips" };
+const andList = (a) => a.length < 2 ? a.join("") : a.length === 2 ? a.join(" and ") : a.slice(0, -1).join(", ") + ", and " + a[a.length - 1];
+const TYPE_ORDER = ["coop", "micro", "class", "group", "tutor", "activity"];
+
+// Towns that get their own page (only when at least 3 listings serve them).
+export const TOWNS = [
+  ["liberty-hill", "Liberty Hill"], ["leander", "Leander"], ["cedar-park", "Cedar Park"], ["georgetown", "Georgetown"],
+  ["round-rock", "Round Rock"], ["pflugerville", "Pflugerville"], ["austin", "Austin"], ["bastrop", "Bastrop area"],
+];
+// Topic pages across all of Central Texas.
+export const TOPICS = {
+  "co-ops": { types: ["coop"], h1: "Homeschool co-ops in Austin and Central Texas", what: "homeschool co-ops" },
+  "microschools": { types: ["micro"], h1: "Microschools and hybrid homeschool programs in Austin and Central Texas", what: "microschools, hybrid schools and university-model programs" },
+  "classes": { types: ["class", "tutor"], h1: "Homeschool classes and tutors in Austin and Central Texas", what: "homeschool classes, enrichment programs and tutors" },
+  "support-groups": { types: ["group"], h1: "Homeschool support groups in Austin and Central Texas", what: "homeschool support groups" },
+};
+
+// ---- Data ----
+// listings.js is a JS array literal, one listing per line. Convert each line to JSON (quote bare keys outside strings).
+function parseListingLine(line) {
+  const m = line.match(/\{n:.*\}/); if (!m) return null;
+  const json = m[0].replace(/"(?:[^"\\]|\\.)*"|([{,]\s*)([A-Za-z_]\w*)\s*:/g, (all, pre, key) => (key ? `${pre}"${key}":` : all));
+  try { return JSON.parse(json); } catch { return null; }
+}
+let cache = { at: 0, list: null };
+export async function directoryListings(env) {
+  if (cache.list && Date.now() - cache.at < 5 * 60000) return cache.list;
+  const txt = await (await env.ASSETS.fetch(new Request("https://assets.local/listings.js"))).text();
+  const list = [];
+  for (const line of txt.split("\n")) { const x = parseListingLine(line); if (x && x.n && !x.test) list.push({ ...x, slug: slugify(x.n) }); }
+  try {
+    const { results: ul } = await env.DB.prepare("SELECT slug, data FROM user_listings WHERE status='live'").all();
+    for (const r of ul) { try { const d = JSON.parse(r.data); if (d && d.n && !list.some((x) => x.slug === r.slug)) list.push({ ...d, slug: r.slug }); } catch {} }
+    const { results: ov } = await env.DB.prepare("SELECT slug, data FROM listing_overrides").all();
+    const bySlug = Object.fromEntries(list.map((x) => [x.slug, x]));
+    for (const r of ov) {
+      const x = bySlug[r.slug]; if (!x) continue;
+      try { const d = JSON.parse(r.data); for (const k of ["n", "site", "town", "ages", "sched", "d", "tags", "type", "also"]) if (d[k] != null && d[k] !== "") x[k] = d[k]; if (d.hidden) x.hidden = true; if (d.claimed) x.claimed = true; } catch {}
+    }
+  } catch (e) { console.error("seo listings", e && e.message); }
+  const out = list.filter((x) => !x.hidden);
+  cache = { at: Date.now(), list: out };
+  return out;
+}
+const serves = (x, town) => x.town === town || (Array.isArray(x.also) && x.also.includes(town));
+export async function upcomingEvents(env, days = 90, town = "") {
+  try {
+    const { results } = await env.DB.prepare(
+      `SELECT title, event_date, event_time, town, place, host, link, details, category FROM events WHERE status='approved' AND event_date >= date('now') AND event_date <= date('now', ?) ${town ? "AND town = ?" : ""} ORDER BY event_date, event_time LIMIT 60`
+    ).bind(...(town ? [`+${days} days`, town] : [`+${days} days`])).all();
+    return results;
+  } catch { return []; }
+}
+export async function latestNews(env, n = 30) {
+  try { const { results } = await env.DB.prepare("SELECT title, source, url, published, summary FROM news WHERE status='live' ORDER BY published DESC, id DESC LIMIT ?").bind(n).all(); return results; } catch { return []; }
+}
+
+// ---- schema.org builders ----
+function orgLd(x) {
+  const o = { "@type": TYPE_SCHEMA[x.type] || "Organization", name: x.n, description: x.d || undefined, url: x.site || undefined,
+    address: { "@type": "PostalAddress", addressLocality: x.town === "Bastrop area" ? "Bastrop" : x.town, addressRegion: "TX", addressCountry: "US" },
+    areaServed: [x.town, ...(x.also || [])].map((t) => ({ "@type": "City", name: t === "Bastrop area" ? "Bastrop" : t })) };
+  if (x.tags && x.tags.length) o.keywords = x.tags.join(", ");
+  return o;
+}
+function itemListLd(name, items, url) {
+  return { "@type": "ItemList", name, url, numberOfItems: items.length, itemListElement: items.map((x, i) => ({ "@type": "ListItem", position: i + 1, item: orgLd(x) })) };
+}
+// Event times on the site are free text ("10:00 am", "10–11:30 am"); turn the start into ISO when we can.
+function isoStart(date, time) {
+  const m = String(time || "").match(/(\d{1,2})(?::(\d{2}))?\s*(?:[–-]\s*\d{1,2}(?::\d{2})?\s*)?(am|pm|a\.m\.|p\.m\.)?/i);
+  if (!m || !time) return date;
+  let h = Number(m[1]); const min = m[2] || "00"; const ap = (m[3] || "").toLowerCase();
+  if (ap.startsWith("p") && h < 12) h += 12; if (ap.startsWith("a") && h === 12) h = 0;
+  if (!ap && h < 7) h += 12;
+  return `${date}T${String(h).padStart(2, "0")}:${min}:00-06:00`;
+}
+function eventLd(e) {
+  return { "@type": "Event", name: e.title, startDate: isoStart(e.event_date, e.event_time), eventStatus: "https://schema.org/EventScheduled",
+    eventAttendanceMode: "https://schema.org/OfflineEventAttendanceMode",
+    location: { "@type": "Place", name: e.place || e.town || "Central Texas", address: { "@type": "PostalAddress", addressLocality: e.town === "Bastrop area" ? "Bastrop" : (e.town || "Austin"), addressRegion: "TX", addressCountry: "US" } },
+    organizer: e.host ? { "@type": "Organization", name: e.host, url: e.link || undefined } : undefined,
+    url: e.link || `${SITE}/calendar`, description: e.details || undefined };
+}
+function breadcrumbLd(trail) {
+  return { "@type": "BreadcrumbList", itemListElement: trail.map(([name, path], i) => ({ "@type": "ListItem", position: i + 1, name, item: SITE + path })) };
+}
+const fmtDate = (d) => new Date(d + "T12:00:00Z").toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" });
+
+// ---- Server-rendered snippets for the main app pages (JavaScript replaces them with the interactive version) ----
+function listingHtml(x) {
+  const bits = [TYPE_LABEL[x.type] || "", [x.town, ...(x.also || [])].join(", "), x.ages ? `Ages ${x.ages}` : "", x.sched || ""].filter(Boolean).map(esc).join(" · ");
+  return `<article class="card"><h3>${x.site ? `<a href="${esc(x.site)}" rel="noopener">${esc(x.n)}</a>` : esc(x.n)}</h3><p class="where" style="margin:0">${bits}</p>${x.d ? `<p style="margin:0">${esc(x.d)}</p>` : ""}</article>`;
+}
+function eventHtml(e) {
+  const where = [e.place, e.town].filter(Boolean).join(", ");
+  return `<article class="card"><b>${esc(fmtDate(e.event_date))}${e.event_time ? " · " + esc(e.event_time) : ""}</b><span>${e.link ? `<a href="${esc(e.link)}" rel="noopener">${esc(e.title)}</a>` : esc(e.title)}</span>${where ? `<span class="where">${esc(where)}${e.host ? " · " + esc(e.host) : ""}</span>` : ""}</article>`;
+}
+function newsHtml(n) {
+  return `<article class="card"><span class="where">${esc(n.source || "")} · ${esc(n.published)}</span><a href="${esc(n.url)}" rel="noopener">${esc(n.title)}</a>${n.summary ? `<p style="margin:0">${esc(n.summary)}</p>` : ""}</article>`;
+}
+export const townLinksHtml = () => `<nav aria-label="Homeschooling by town" class="where" style="font-size:14px">Homeschool groups by town: ${TOWNS.map(([s, t]) => `<a href="/homeschool/${s}">${esc(t.replace(" area", ""))}</a>`).join(" · ")} · By type: ${Object.entries(TOPICS).map(([s]) => `<a href="/homeschool/${s}">${esc(s.replace("-", " "))}</a>`).join(" · ")}</nav>`;
+
+// Returns { ld: [...schema objects], fill: { elementId: html } } for an app page.
+export async function appPageExtras(env, path, faqHtml) {
+  const out = { ld: [], fill: {} };
+  const names = { "/directory": "Directory", "/activities": "Activities", "/calendar": "Calendar", "/resources": "How to homeschool in Texas", "/news": "News", "/community": "Community", "/jobs": "Jobs", "/texas-history": "Texas history", "/newsletter": "Newsletter" };
+  if (path !== "/" && names[path]) out.ld.push(breadcrumbLd([["Home", "/"], [names[path], path]]));
+  if (path === "/" || path === "/directory" || path === "/activities") {
+    const all = await directoryListings(env);
+    const xs = all.filter((x) => (path === "/activities" ? x.type === "activity" : x.type !== "activity")).sort((a, b) => a.n.localeCompare(b.n));
+    out.ld.push(itemListLd(path === "/activities" ? "Homeschool-friendly activities and field trips in Central Texas" : "Homeschool co-ops, groups, classes and microschools in Central Texas", xs, SITE + path));
+    out.fill.grid = xs.map(listingHtml).join("");
+  }
+  if (path === "/calendar") {
+    const ev = await upcomingEvents(env, 90);
+    out.ld.push(...ev.map(eventLd));
+    out.fill.eventList = ev.map(eventHtml).join("");
+  }
+  if (path === "/news") {
+    const ns = await latestNews(env, 30);
+    out.ld.push({ "@type": "ItemList", name: "Texas homeschool news", itemListElement: ns.map((n, i) => ({ "@type": "ListItem", position: i + 1, url: n.url, name: n.title })) });
+    out.fill.newsList = ns.map(newsHtml).join("");
+  }
+  if (path === "/resources" && faqHtml) {
+    const qa = [...faqHtml.matchAll(/<details><summary>([\s\S]*?)<\/summary><p>([\s\S]*?)<\/p><\/details>/g)].map((m) => [m[1], m[2]].map((t) => t.replace(/<[^>]+>/g, "").replace(/\s+/g, " ").trim()));
+    if (qa.length) out.ld.push({ "@type": "FAQPage", mainEntity: qa.map(([q, a]) => ({ "@type": "Question", name: q, acceptedAnswer: { "@type": "Answer", text: a } })) });
+  }
+  return out;
+}
+
+// ---- Town and topic landing pages: /homeschool/<town> and /homeschool/<topic> ----
+function shell({ title, desc, path, body, ldObjs }) {
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>${esc(title)}</title><meta name="description" content="${esc(desc)}"><link rel="canonical" href="${SITE}${path}">
+<meta property="og:type" content="website"><meta property="og:site_name" content="CenTex Homeschool Hub"><meta property="og:title" content="${esc(title)}"><meta property="og:description" content="${esc(desc)}"><meta property="og:url" content="${SITE}${path}"><meta property="og:image" content="${SITE}/social/facebook-post.jpg"><meta name="twitter:card" content="summary_large_image">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Young+Serif&family=Figtree:wght@400;600&display=swap">
+${ld({ "@context": "https://schema.org", "@graph": ldObjs })}
+<style>
+:root{--bg:#F8F1E7;--surface:#FFFBF5;--ink:#2A2219;--muted:#76675A;--line:#EADCC9;--oak:#2F5A3D;--bonnet:#3546A8}
+@media (prefers-color-scheme:dark){:root{--bg:#1C1712;--surface:#262019;--ink:#F1E8DC;--muted:#B4A491;--line:#3A3027;--oak:#8CC29C;--bonnet:#9AA8F2}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 Figtree,system-ui,sans-serif;padding:0 16px}
+.wrap{max-width:960px;margin:0 auto}h1,h2{font-family:"Young Serif",Georgia,serif;font-weight:400;line-height:1.2}h1{font-size:clamp(28px,4.5vw,42px);margin:24px 0 10px}h2{font-size:24px;margin:34px 0 12px;color:var(--oak)}
+a{color:var(--bonnet)}header{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;padding:18px 0;border-bottom:1px solid var(--line)}
+header a.brand{font-family:"Young Serif",Georgia,serif;font-size:21px;color:var(--ink);text-decoration:none}nav a{margin-left:14px;color:var(--ink);text-decoration:none;font-weight:600;font-size:15px}
+.lead{color:var(--muted);font-size:18px;max-width:62ch}.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:12px}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:16px;display:flex;flex-direction:column;gap:6px}.card h3{margin:0;font-size:17px}.where{color:var(--muted);font-size:14px}
+.cta{display:inline-block;background:var(--oak);color:var(--bg);padding:11px 18px;border-radius:10px;text-decoration:none;font-weight:600;margin:6px 8px 0 0}
+footer{margin:48px 0 30px;padding-top:18px;border-top:1px solid var(--line)}
+</style></head><body><div class="wrap">
+<header><a class="brand" href="/">CenTex Homeschool Hub</a><nav><a href="/directory">Directory</a><a href="/activities">Activities</a><a href="/calendar">Calendar</a><a href="/resources">Getting started</a></nav></header>
+<main>${body}</main>
+<footer>${townLinksHtml()}<p class="where">CenTex Homeschool Hub is a free directory for Central Texas homeschool families. Listings marked unclaimed come from public sources. <a href="/leaders.html">Lead a group? Claim or add your listing.</a></p></footer>
+</div></body></html>`;
+}
+function sections(xs) {
+  return TYPE_ORDER.map((t) => { const g = xs.filter((x) => x.type === t); return g.length ? `<h2>${esc(g.length > 1 ? TYPE_PLURAL[t] : TYPE_LABEL[t])} (${g.length})</h2><div class="grid">${g.map(listingHtml).join("")}</div>` : ""; }).join("");
+}
+const count = (xs, types) => xs.filter((x) => types.includes(x.type)).length;
+
+export async function landingPage(env, key) {
+  const all = await directoryListings(env);
+  const town = TOWNS.find(([s]) => s === key);
+  if (town) {
+    const [slug, name] = town, short = name.replace(" area", "");
+    const xs = all.filter((x) => serves(x, name)).sort((a, b) => a.n.localeCompare(b.n));
+    if (xs.length < 3) return null;
+    const ev = await upcomingEvents(env, 90, name);
+    const learn = xs.filter((x) => x.type !== "activity").length, acts = xs.length - learn;
+    const parts = [count(xs, ["coop"]) && `${count(xs, ["coop"])} co-op${count(xs, ["coop"]) > 1 ? "s" : ""}`, count(xs, ["micro"]) && `${count(xs, ["micro"])} microschool or hybrid program${count(xs, ["micro"]) > 1 ? "s" : ""}`, count(xs, ["class", "tutor"]) && `${count(xs, ["class", "tutor"])} class or tutoring option${count(xs, ["class", "tutor"]) > 1 ? "s" : ""}`, count(xs, ["group"]) && `${count(xs, ["group"])} support group${count(xs, ["group"]) > 1 ? "s" : ""}`, acts && `${acts} homeschool-friendly activit${acts > 1 ? "ies" : "y"}`].filter(Boolean);
+    const title = `Homeschool Co-ops, Groups & Activities in ${short}, TX | CenTex Homeschool Hub`;
+    const desc = `${xs.length} homeschool options serving ${short}, Texas: ${andList(parts)}. Ages, schedules and links, plus upcoming ${short} homeschool events.`;
+    const answer = `Families homeschooling in ${short}, Texas can choose from ${andList(parts)}, all listed on CenTex Homeschool Hub. Texas homeschools are legally private schools, so there's nothing to register; most families combine learning at home with a co-op, classes or a part-week program.`;
+    const body = `<h1>Homeschooling in ${esc(short)}, Texas</h1><p class="lead">${esc(answer)}</p>
+<p><a class="cta" href="/directory">Search and filter the full directory</a><a class="cta" href="/#fit" style="background:var(--surface);color:var(--oak);border:1px solid var(--line)">Take the 5-question fit quiz</a></p>
+${ev.length ? `<h2>Upcoming homeschool events in ${esc(short)}</h2><div class="grid">${ev.slice(0, 12).map(eventHtml).join("")}</div><p><a href="/calendar">See the full Central Texas homeschool calendar</a></p>` : ""}
+${sections(xs)}
+<h2>Getting started in ${esc(short)}</h2><p>New to homeschooling? Read <a href="/resources">how to homeschool in Texas</a>: what the law requires, how to withdraw from public school, and how TEFA education savings accounts work. Then visit a co-op or open house near you.</p>`;
+    const path = `/homeschool/${slug}`;
+    return shell({ title, desc, path, body, ldObjs: [
+      { "@type": "CollectionPage", name: title, description: desc, url: SITE + path, about: { "@type": "City", name: short === "Bastrop" ? "Bastrop" : short, containedInPlace: { "@type": "State", name: "Texas" } } },
+      breadcrumbLd([["Home", "/"], ["Directory", "/directory"], [`Homeschooling in ${short}`, path]]),
+      itemListLd(`Homeschool options in ${short}, TX`, xs, SITE + path), ...ev.slice(0, 12).map(eventLd)] });
+  }
+  const topic = TOPICS[key];
+  if (topic) {
+    const xs = all.filter((x) => topic.types.includes(x.type)).sort((a, b) => (a.town || "").localeCompare(b.town || "") || a.n.localeCompare(b.n));
+    if (!xs.length) return null;
+    const towns = [...new Set(xs.map((x) => x.town))].filter(Boolean);
+    const title = `${topic.h1.replace(/^./, (c) => c.toUpperCase())} | CenTex Homeschool Hub`;
+    const desc = `${xs.length} ${topic.what} in ${towns.slice(0, 6).join(", ")}${towns.length > 6 ? " and more" : ""}. Ages, schedules, approach and links for each.`;
+    const byTown = towns.sort().map((t) => `<h2>${esc(t)}</h2><div class="grid">${xs.filter((x) => x.town === t).map(listingHtml).join("")}</div>`).join("");
+    const body = `<h1>${esc(topic.h1)}</h1><p class="lead">CenTex Homeschool Hub lists ${xs.length} ${esc(topic.what)} across Central Texas, grouped by town below. Each listing shows ages, schedule and a link to the group's own site.</p><p><a class="cta" href="/directory">Filter the full directory</a></p>${byTown}`;
+    const path = `/homeschool/${key}`;
+    return shell({ title, desc, path, body, ldObjs: [
+      { "@type": "CollectionPage", name: title, description: desc, url: SITE + path },
+      breadcrumbLd([["Home", "/"], ["Directory", "/directory"], [topic.h1, path]]),
+      itemListLd(topic.h1, xs, SITE + path)] });
+  }
+  return null;
+}
+
+// ---- sitemap.xml and llms.txt ----
+const STATIC_PAGES = [["/", "1.0"], ["/directory", "0.9"], ["/activities", "0.9"], ["/calendar", "0.8"], ["/resources", "0.8"], ["/texas-history", "0.7"], ["/news", "0.6"], ["/community", "0.6"], ["/jobs", "0.6"], ["/newsletter", "0.6"], ["/checklist.html", "0.6"], ["/texas-history-passport.html", "0.6"]];
+export async function sitemap(env) {
+  const today = new Date().toISOString().slice(0, 10);
+  const all = await directoryListings(env);
+  const land = [...TOWNS.filter(([, t]) => all.filter((x) => serves(x, t)).length >= 3).map(([s]) => s), ...Object.keys(TOPICS)];
+  const urls = [...STATIC_PAGES.map(([p, pr]) => [p, pr]), ...land.map((s) => [`/homeschool/${s}`, "0.8"])];
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.map(([p, pr]) => `  <url><loc>${SITE}${p}</loc><lastmod>${today}</lastmod><priority>${pr}</priority></url>`).join("\n")}\n</urlset>\n`;
+}
+export async function llmsTxt(env) {
+  const all = await directoryListings(env);
+  const ev = await upcomingEvents(env, 60);
+  const line = (x) => `- ${x.site ? `[${x.n}](${x.site})` : x.n}: ${[TYPE_LABEL[x.type], [x.town, ...(x.also || [])].join("/"), x.ages ? `ages ${x.ages}` : "", x.sched || ""].filter(Boolean).join("; ")}. ${x.d || ""}`.trim();
+  const towns = TOWNS.filter(([, t]) => all.filter((x) => serves(x, t)).length >= 3);
+  return `# CenTex Homeschool Hub
+
+> A free directory of homeschool co-ops, support groups, classes, tutors, microschools and homeschool-friendly activities in Central Texas (Austin, Leander, Cedar Park, Liberty Hill, Round Rock, Pflugerville, Georgetown and the Bastrop area), plus a homeschool event calendar, Texas homeschool law basics and TEFA (Texas Education Freedom Accounts) news.
+
+Key facts: Texas homeschools are legally private schools; there is no state registration, testing or teacher-certification requirement. Families withdrawing from public school send a written withdrawal letter. Details and sources: ${SITE}/resources
+
+## Main pages
+- [Directory of homeschool groups, co-ops, classes and microschools](${SITE}/directory)
+- [Homeschool-friendly activities and field trips](${SITE}/activities)
+- [Homeschool calendar: open houses, deadlines, homeschool days](${SITE}/calendar)
+- [How to homeschool in Texas: law, getting started, TEFA, FAQ](${SITE}/resources)
+- [Texas homeschool news](${SITE}/news)
+- [Texas history for homeschoolers](${SITE}/texas-history)
+
+## By town
+${towns.map(([s, t]) => `- [Homeschooling in ${t.replace(" area", "")}, TX](${SITE}/homeschool/${s})`).join("\n")}
+
+## By type
+${Object.entries(TOPICS).map(([s, t]) => `- [${t.h1}](${SITE}/homeschool/${s})`).join("\n")}
+
+## Upcoming events (next 60 days)
+${ev.length ? ev.map((e) => `- ${e.event_date}${e.event_time ? " " + e.event_time : ""}: ${e.link ? `[${e.title}](${e.link})` : e.title}${e.place || e.town ? ` (${[e.place, e.town].filter(Boolean).join(", ")})` : ""}${e.host ? `, hosted by ${e.host}` : ""}`).join("\n") : "- See " + SITE + "/calendar"}
+
+## Directory listings
+${TYPE_ORDER.map((t) => { const g = all.filter((x) => x.type === t).sort((a, b) => a.n.localeCompare(b.n)); return g.length ? `### ${TYPE_LABEL[t]}\n${g.map(line).join("\n")}` : ""; }).filter(Boolean).join("\n\n")}
+`;
+}
