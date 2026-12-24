@@ -498,14 +498,18 @@ $("claimForm").addEventListener("submit",async e=>{
   setStatus("claimStatus","","Sending…");
   const r=await api("/api/leader/claim",{slug:id,listing:x.n,town:x.town,type:x.type,name:$("c-name").value.trim(),role:$("c-role").value.trim(),note:$("c-note").value.trim(),proof:$("c-proof").value.trim()});
   if(!r.ok){setStatus("claimStatus","err",r.error);return;}
-  setStatus("claimStatus","ok",r.already?"You already manage this listing.":"Request sent. We'll email you once it's approved.");
-  load();
+  setStatus("claimStatus","ok",r.already?"You already manage this listing.":r.approved?"You're approved! Your listing is ready to edit below.":"Request sent. We'll email you once it's approved, usually within two days.");
+  await load();
+  if(r.approved){ const f=document.querySelector(`#myListings [data-slug="${CSS.escape(id)}"]`); if(f) setTimeout(()=>f.scrollIntoView({behavior:"smooth",block:"start"}),150); }
 });
 async function load(){
   const [m,o]=await Promise.all([api("/api/leader/me"),api("/api/listings")]);
   if(o.ok){ overrides=o.overrides||{}; (o.custom||[]).forEach(c=>{ if(!L.some(x=>x.slug===c.slug)) L.push(c); }); }
   if(!m.ok||!m.signedIn){$("signinBox").hidden=false;$("account").hidden=true;return;}
-  me=m; $("signinBox").hidden=true; loadQs(); loadEv(); $("account").hidden=false; $("whoami").textContent=m.email;
+  me=m; $("signinBox").hidden=true;
+  // Signed in: skip the welcome text so their listing is right at the top.
+  document.querySelector("section").querySelectorAll(":scope > .intro, :scope > .valueprops, :scope > ol.steps").forEach(el=>{ el.hidden=true; }); loadQs(); loadEv(); $("account").hidden=false; $("whoami").textContent=m.email;
+  if(WANTED&&!m.owned.includes(wanted)){ const h=$("claimForm").closest(".box").querySelector("h2"); if(h) h.textContent=`Claim ${WANTED.n}`; }
   if(WANTED&&!m.owned.includes(wanted)&&!load.claimShown){ load.claimShown=1; setTimeout(()=>{ const f=$("claimForm"); if(f&&f.offsetParent){ f.scrollIntoView({behavior:"smooth",block:"center"}); } },200); }
   const map=bySlug();
   $("myListings").innerHTML=m.owned.length?m.owned.filter(id=>map[id]).map(id=>editor(map[id])).join(""):`<div class="box"><h2>Your listings</h2><p class="where" style="margin:0">You don't manage any listings yet. Claim yours below.</p></div>`;
