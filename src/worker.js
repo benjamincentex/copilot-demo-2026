@@ -292,12 +292,18 @@ function normSite(v) {
   if (!/^https?:\/\//i.test(u)) u = "https://" + u.replace(/^\/+/, "");
   return /^https?:\/\/[^\s\/.]+\.[^\s]+$/i.test(u) ? u.slice(0, 300) : "";
 }
+// Facebook pages live in their own field (fb); a Facebook link typed into "Website" is moved there.
+const isFbUrl = (u) => /^https?:\/\/([a-z0-9-]+\.)*(facebook\.com|fb\.com|fb\.me)\//i.test(String(u || "") + "/");
+function normFb(v) { const u = normSite(v); return u && isFbUrl(u) ? u : ""; }
 const FAITHS = ["Christian","Catholic","Orthodox Christian","Latter-day Saint","Jewish","Muslim","Interfaith","Secular"];
 function cleanFields(f, dMax = DESC_FREE) {
   f = f || {};
   const fields = {};
-  for (const [k, n] of [["d", dMax], ["ages", 40], ["sched", 80], ["cost", 80], ["site", 300], ["members", 120]]) { const v = clip(f[k], n); if (v) fields[k] = v; }
-  if (fields.site) { fields.site = normSite(fields.site); if (!fields.site) delete fields.site; }
+  for (const [k, n] of [["d", dMax], ["ages", 40], ["sched", 80], ["cost", 80], ["members", 120]]) { const v = clip(f[k], n); if (v) fields[k] = v; }
+  // Website and Facebook page: sent as strings, so an empty one clears it.
+  if (typeof f.site === "string") fields.site = normSite(clip(f.site, 300));
+  if (typeof f.fb === "string") fields.fb = normFb(clip(f.fb, 300));
+  if (fields.site && isFbUrl(fields.site)) { if (!fields.fb) fields.fb = fields.site; fields.site = ""; }
   if (typeof f.littles === "boolean") fields.littles = f.littles;
   if (typeof f.spanish === "boolean") fields.spanish = f.spanish;
   // Approach tags vendors may set: one faith stance, plus Classical and STEM.
@@ -847,6 +853,8 @@ const routes = {
     const plan = ovRow ? (JSON.parse(ovRow.data).plan || "") : "";
     const dMax = ["featured", "partner", "enhanced"].includes(plan) ? DESC_FEATURED : DESC_FREE;
     if (b.fields && clip(b.fields.site, 300) && !normSite(b.fields.site)) return bad("That website doesn't look like a web address, e.g. www.example.com");
+    if (b.fields && clip(b.fields.fb, 300) && !normFb(b.fields.fb)) return bad("That Facebook page doesn't look right. Paste the link to your page, e.g. facebook.com/yourgroup");
+    if (b.fields && clip(b.fields.fb, 300) && !normFb(b.fields.fb)) return bad("That Facebook page doesn't look right. Paste the link to your page, e.g. facebook.com/yourgroup");
     const alerted = await publishListing(env, slug, clip(b.listing, 140), clip(b.town, 60), cleanFields(b.fields, dMax), email);
     return json({ ok: true, alerted });
   },
@@ -1306,7 +1314,9 @@ const routes = {
     if (!town) return bad("Add the town you're based in.");
     if (!subjects) return bad("List the subjects you teach.");
     if (d.length < 20) return bad("Add a short description (up to 75 characters).");
-    const site = normSite(b.site); if (clip(b.site, 300) && !site) return bad("That website doesn't look like a web address, e.g. www.example.com");
+    let site = normSite(b.site); if (clip(b.site, 300) && !site) return bad("That website doesn't look like a web address, e.g. www.example.com");
+    let fb = normFb(b.fb); if (clip(b.fb, 300) && !fb) return bad("That Facebook page doesn't look right, e.g. facebook.com/yourgroup");
+    if (site && isFbUrl(site)) { if (!fb) fb = site; site = ""; }
     const problem = privacyProblem(d + " " + n); if (problem) return bad(problem);
     const mod = await screenText(env, n + "\n" + d + "\n" + subjects);
     if (mod.action === "hold") { await recordFlag(env, "tutor listing", 0, mod, n + " — " + d, email, n); return bad(blockMsg(mod)); }
@@ -1316,7 +1326,7 @@ const routes = {
     const slug = base + "-" + randomToken(2);
     const format = ["In person", "Online", "In person or online"].includes(b.format) ? b.format : "";
     const data = { n, town, type: "tutor", tags: subjects.split(/[,;/]+/).map((t) => t.trim()).filter(Boolean).slice(0, 6), days: [],
-      ages: clip(b.ages, 40), cost: clip(b.rate, 60), sched: format, d, site };
+      ages: clip(b.ages, 40), cost: clip(b.rate, 60), sched: format, d, site, ...(fb ? { fb } : {}) };
     await env.DB.batch([
       env.DB.prepare("INSERT INTO user_listings (slug, email, data) VALUES (?,?,?)").bind(slug, email, JSON.stringify(data)),
       env.DB.prepare("INSERT OR REPLACE INTO listing_owners (slug, email, name, role, approved_at) VALUES (?,?,?,?,?)").bind(slug, email, n, "tutor", new Date().toISOString()),
@@ -1455,14 +1465,16 @@ const routes = {
     const n = clip(b.n, 140), town = clip(b.town, 60);
     const type = ["coop", "group", "class", "micro", "tutor", "activity"].includes(b.type) ? b.type : "";
     if (!n || !town || !type) return bad("Add a name, town and type.");
-    const site = normSite(b.site); if (clip(b.site, 300) && !site) return bad("That website doesn't look like a web address, e.g. www.example.com");
+    let site = normSite(b.site); if (clip(b.site, 300) && !site) return bad("That website doesn't look like a web address, e.g. www.example.com");
+    let fb = normFb(b.fb); if (clip(b.fb, 300) && !fb) return bad("That Facebook page doesn't look right, e.g. facebook.com/yourgroup");
+    if (site && isFbUrl(site)) { if (!fb) fb = site; site = ""; }
     const manager = clip(b.manager, 160).toLowerCase();
     if (manager && !EMAIL_RE.test(manager)) return bad("The manager email doesn't look right.");
     const dupe = await env.DB.prepare("SELECT 1 FROM user_listings WHERE status='live' AND lower(json_extract(data,'$.n'))=lower(?)").bind(n).first();
     if (dupe && !b.force) return bad("A listing with that name is already live. Click again to add it anyway.", 409);
     const slug = (n.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 60) || "listing") + "-" + randomToken(2);
     const tags = String(b.tags || "").split(",").map((t) => t.trim()).filter(Boolean).slice(0, 6);
-    const data = { n, town, type, tags, days: [], d: clip(b.d, 300), site, ages: clip(b.ages, 40), sched: clip(b.sched, 120) };
+    const data = { n, town, type, tags, days: [], d: clip(b.d, 300), site, ...(fb ? { fb } : {}), ages: clip(b.ages, 40), sched: clip(b.sched, 120) };
     const owner = await adminEmail(req, env), stamp = new Date().toISOString();
     const stmts = [env.DB.prepare("INSERT INTO user_listings (slug, email, data) VALUES (?,?,?)").bind(slug, manager || owner, JSON.stringify(data))];
     if (manager) {
@@ -1854,10 +1866,13 @@ const FREE_MAIL = /@(gmail|googlemail|yahoo|ymail|hotmail|outlook|live|msn|aol|i
 const baseDomain = (h) => String(h || "").toLowerCase().replace(/^www\./, "").split(".").slice(-2).join(".");
 async function listingSiteFor(env, slug) {
   const ov = await env.DB.prepare("SELECT data FROM listing_overrides WHERE slug=?").bind(slug).first();
-  try { const d = ov && JSON.parse(ov.data); if (d && d.site) return d.site; } catch {}
+  try { const d = ov && JSON.parse(ov.data); if (d && (d.site || d.fb)) return d.site || d.fb; } catch {}
   const ul = await env.DB.prepare("SELECT data FROM user_listings WHERE slug=?").bind(slug).first();
-  try { const d = ul && JSON.parse(ul.data); if (d && d.site) return d.site; } catch {}
-  const m = (await listingSites(env)).find((x) => x.slug === slug); return m ? m.url : "";
+  try { const d = ul && JSON.parse(ul.data); if (d && (d.site || d.fb)) return d.site || d.fb; } catch {}
+  const m = (await listingSites(env)).find((x) => x.slug === slug); if (m) return m.url;
+  try { const txt = await (await env.ASSETS.fetch(new Request("https://assets.local/listings.js"))).text();
+    for (const line of txt.split("\n")) { const n = line.match(/\{n:"([^"]+)"/), fbm = line.match(/fb:"(https?:[^"]+)"/); if (n && fbm && n[1].toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 120) === slug) return fbm[1]; } } catch {}
+  return "";
 }
 async function verifyClaim(env, slug, email, proof) {
   const v = { site: "", siteDomain: "", emailDomain: email.split("@")[1] || "", freeEmail: FREE_MAIL.test(email), domainMatch: false, emailOnSite: false, siteEmails: [], facebook: "", proof: proof || "", proofChecked: false, checkedAt: new Date().toISOString() };
@@ -1924,7 +1939,7 @@ async function findDuplicates(env, cand, opts = {}) {
     const txt = await (await env.ASSETS.fetch(new Request("https://assets.local/listings.js"))).text();
     for (const line of txt.split("\n")) {
       const n = line.match(/\{n:"([^"]+)"/); if (!n || /test:true/.test(line)) continue;
-      const site = line.match(/site:"([^"]+)"/), town = line.match(/town:"([^"]+)"/);
+      const site = line.match(/site:"([^"]+)"/) || line.match(/fb:"([^"]+)"/), town = line.match(/town:"([^"]+)"/);
       pool.push({ name: n[1], site: site ? site[1] : "", town: town ? town[1] : "", where: "directory", slug: n[1].toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 120) });
     }
   } catch {}

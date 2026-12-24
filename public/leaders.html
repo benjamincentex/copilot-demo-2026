@@ -439,7 +439,8 @@ function editor(x){
       <div class="field"><label>Ages or grades</label><input name="ages" maxlength="40" value="${esc(c.ages||"")}"></div>
       <div class="field"><label>When you meet</label><input name="sched" maxlength="80" value="${esc(c.sched||"")}"></div>
       <div class="field"><label>Cost</label><input name="cost" maxlength="80" value="${esc(c.cost||"")}"></div>
-      <div class="field"><label>Website or Facebook page</label><input name="site" type="text" inputmode="url" autocapitalize="off" placeholder="www.example.com" maxlength="300" value="${esc(c.site||"")}"></div>
+      <div class="field"><label>Website</label><input name="site" type="text" inputmode="url" autocapitalize="off" placeholder="www.example.com" maxlength="300" value="${esc(c.site&&!/facebook\.com/i.test(c.site)?c.site:"")}"></div>
+      <div class="field"><label>Facebook page</label><input name="fb" type="text" inputmode="url" autocapitalize="off" placeholder="facebook.com/yourgroup" maxlength="300" value="${esc(c.fb||(c.site&&/facebook\.com/i.test(c.site)?c.site:""))}"></div>
       <div class="field" style="grid-column:1/-1"><label>Members-only activities (optional, no dates or places)</label><input name="members" maxlength="120" placeholder="e.g. Weekly park days, monthly field trips, spring play" value="${esc(c.members||"")}"></div>
     </div>
     ${(()=>{const feat=["featured","partner","enhanced"].includes(c.plan);const mx=feat?2000:75;return `<div class="field"><label>Description</label><textarea name="d" maxlength="${mx}" data-count>${esc(feat?(c.d||""):(c.d||"").slice(0,75))}</textarea><span class="where" style="font-size:13px"><span data-left></span> ${feat?"characters left. Featured listings show a Read more link for longer descriptions.":(PAID_PLANS?"characters left. Free listings get 75 characters; <a href=\"#plans\">Featured listings</a> get unlimited, with a Read more link.":"characters left.")}</span></div>`;})()}
@@ -487,7 +488,7 @@ $("myListings").addEventListener("submit",async e=>{
   const f=e.target; if(!f.dataset.slug) return; e.preventDefault();
   const x=bySlug()[f.dataset.slug], st=f.querySelector(".status"); st.className="status"; st.textContent="Publishing…";
   const v=n=>f.elements[n].value.trim();
-  const r=await api("/api/leader/update",{slug:f.dataset.slug,listing:x.n,town:x.town,fields:{avail:{s:v("s"),when:v("when")},ages:v("ages"),sched:v("sched"),cost:v("cost"),site:v("site"),members:v("members"),d:v("d"),littles:f.elements["littles"].checked,spanish:f.elements["spanish"].checked,faith:f.elements["faith"].value,classical:f.elements["classical"].checked,stem:f.elements["stem"].checked}});
+  const r=await api("/api/leader/update",{slug:f.dataset.slug,listing:x.n,town:x.town,fields:{avail:{s:v("s"),when:v("when")},ages:v("ages"),sched:v("sched"),cost:v("cost"),site:v("site"),fb:v("fb"),members:v("members"),d:v("d"),littles:f.elements["littles"].checked,spanish:f.elements["spanish"].checked,faith:f.elements["faith"].value,classical:f.elements["classical"].checked,stem:f.elements["stem"].checked}});
   if(!r.ok){st.className="status err";st.textContent=r.error;return;}
   st.className="status ok"; st.textContent="Published."+(r.alerted?` ${r.alerted} waiting ${r.alerted===1?"family was":"families were"} emailed.`:"");
   const o=await api("/api/listings"); if(o.ok) overrides=o.overrides||{};

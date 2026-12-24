@@ -1215,7 +1215,7 @@ function card(x){
       <div class="nrow"><input type="email" placeholder="you@example.com" maxlength="160" aria-label="Email for alerts"><button class="btn" type="submit">Alert me</button></div>
       <span class="status" role="status"></span>
     </form>
-    <div class="contact">${x.site?`<a href="${esc(x.site)}" target="_blank" rel="noopener" data-site="${esc(sid(x))}">${/facebook\.com/i.test(x.site)?"Facebook page":"Visit website"} ↗</a>`:x.test?"":`<a href="https://www.google.com/search?q=${encodeURIComponent(x.n+" "+(x.town||"")+" TX")}" target="_blank" rel="noopener">Find them online ↗</a>`}${x.phone?`<span>${esc(x.phone)}</span>`:""}</div>
+    <div class="contact">${x.site||x.fb?`${x.site&&!/facebook\.com/i.test(x.site)?`<a href="${esc(x.site)}" target="_blank" rel="noopener" data-site="${esc(sid(x))}">Visit website ↗</a>`:""}${x.fb||(/facebook\.com/i.test(x.site||"")&&x.site)?`<a href="${esc(x.fb||x.site)}" target="_blank" rel="noopener" data-site="${esc(sid(x))}">Facebook page ↗</a>`:""}`:x.test?"":`<a href="https://www.google.com/search?q=${encodeURIComponent(x.n+" "+(x.town||"")+" TX")}" target="_blank" rel="noopener">Find them online ↗</a>`}${x.phone?`<span>${esc(x.phone)}</span>`:""}</div>
     ${qaBlock(x)}
     ${x.claimed?`<div class="foot"><span class="claimed">✓ ${x.type==="tutor"?"Managed by the tutor":x.type==="activity"?"Updated by the business":"Updated by the group"}</span>${(window.MY_OWNED||[]).includes(sid(x))?`<a class="linkbtn" href="/leaders.html#${esc(sid(x))}">Manage your listing</a>`:""}</div>`
       :`<div class="foot unclaimed"><span>${x.type==="activity"?"Run this business?":"Run this group?"}</span><a class="claimbtn" href="/leaders.html#${esc(sid(x))}">Claim your listing</a></div>`}
@@ -1502,7 +1502,9 @@ async function loadOverrides(){
   $("statListings").textContent=L.filter(x=>!x.test&&x.type!=="activity").length; $("statActivities").textContent=L.filter(x=>!x.test&&x.type==="activity").length;
   $("statTowns").textContent=new Set(L.filter(x=>!x.test).flatMap(townsOf)).size;
   Object.entries(r.overrides).forEach(([id,o])=>{const x=L.find(v=>sid(v)===id); if(!x) return;
-    ["d","ages","sched","cost","site","members"].forEach(k=>{if(o[k]) x[k]=o[k];});
+    ["d","ages","sched","cost","members"].forEach(k=>{if(o[k]) x[k]=o[k];});
+    ["site","fb"].forEach(k=>{ if(typeof o[k]==="string") x[k]=o[k]; }); // website and Facebook can be cleared
+    if(x.site&&/facebook\.com/i.test(x.site)){ if(!x.fb) x.fb=x.site; x.site=""; }
     if(o.avail&&AV[o.avail.s]) x.avail={s:o.avail.s,when:o.avail.when||""};
     if(o.claimed) x.claimed=true; if(o.plan) x.plan=o.plan; if(o.availAt) x.availAt=o.availAt;
     if(typeof o.littles==="boolean"){ x.tags=x.tags.filter(t=>t!=="Littles welcome"); if(o.littles) x.tags.push("Littles welcome"); }
@@ -1662,17 +1664,17 @@ const flexActs=()=>calFilter==="schools"?[]:L.filter(x=>!x.test&&x.type==="activ
 const weeklyOn=(d,acts)=>{const k=DOWK[d.getDay()]; return acts.filter(x=>x.days.includes(k));};
 function wkCard(x,d){
   const dd=d?fmtDate(ymd(d)):null;
-  return `<div class="event wkcard">${dd?`<div class="datebox"><span>${dd.m}</span><b>${dd.d}</b></div>`:""}<div style="display:flex;flex-direction:column;gap:4px;min-width:0"><span class="tag" style="align-self:flex-start">Weekly homeschool activity</span><b>${x.site?`<a href="${esc(x.site)}" target="_blank" rel="noopener">${esc(x.n)}</a>`:esc(x.n)}</b>
+  return `<div class="event wkcard">${dd?`<div class="datebox"><span>${dd.m}</span><b>${dd.d}</b></div>`:""}<div style="display:flex;flex-direction:column;gap:4px;min-width:0"><span class="tag" style="align-self:flex-start">Weekly homeschool activity</span><b>${(x.site||x.fb)?`<a href="${esc(x.site||x.fb)}" target="_blank" rel="noopener">${esc(x.n)}</a>`:esc(x.n)}</b>
     <span class="meta">${[dd?dd.w:"",townsOf(x).join(", "),x.sched||""].filter(Boolean).map(esc).join(" · ")}</span>${x.d?`<p>${esc(x.d)}</p>`:""}<span class="meta">Recurring. Confirm times and sign-up with the provider.</span></div></div>`;
 }
 function flexNote(){ const xs=flexActs(); if(!xs.length) return "";
-  return `<div class="post wkcard"><b>Daytime homeschool classes, most weekdays</b><span class="meta">Ask each provider for current days and times:</span>${xs.map(x=>`<span class="meta">${x.site?`<a href="${esc(x.site)}" target="_blank" rel="noopener">${esc(x.n)}</a>`:esc(x.n)} · ${esc(townsOf(x).join(", "))}</span>`).join("")}</div>`; }
+  return `<div class="post wkcard"><b>Daytime homeschool classes, most weekdays</b><span class="meta">Ask each provider for current days and times:</span>${xs.map(x=>`<span class="meta">${(x.site||x.fb)?`<a href="${esc(x.site||x.fb)}" target="_blank" rel="noopener">${esc(x.n)}</a>`:esc(x.n)} · ${esc(townsOf(x).join(", "))}</span>`).join("")}</div>`; }
 function renderWeekly(){
   const box=$("weeklyActs"); if(!box) return;
   box.innerHTML=""; return; // recurring sessions now appear in "Coming up" and on each day
   const acts=L.filter(x=>!x.test&&x.type==="activity"&&(x.daytime||x.homeschool)&&x.days&&x.days.length&&(!calTowns.length||townsOf(x).some(t=>calTowns.includes(t))));
   const rows=Object.keys(DAYNAME).map(d=>[d,acts.filter(x=>x.days.includes(d))]).filter(r=>r[1].length);
-  box.innerHTML=rows.length?`<h3 style="font-size:20px;margin:18px 0 8px">Weekly homeschool activities</h3><p class="where" style="margin:0 0 8px">Recurring daytime sessions. Confirm times and sign-up with each provider.</p><div class="stack">${rows.map(([d,xs])=>`<div class="post"><b>${DAYNAME[d]}</b>${xs.map(x=>`<span class="meta">${x.site?`<a href="${esc(x.site)}" target="_blank" rel="noopener">${esc(x.n)}</a>`:esc(x.n)} · ${esc(townsOf(x).join(", "))}${x.sched?` · ${esc(x.sched)}`:""}</span>`).join("")}</div>`).join("")}</div><p class="where" style="margin:8px 0 0"><a href="/activities">See all homeschool-friendly activities</a></p>`:"";
+  box.innerHTML=rows.length?`<h3 style="font-size:20px;margin:18px 0 8px">Weekly homeschool activities</h3><p class="where" style="margin:0 0 8px">Recurring daytime sessions. Confirm times and sign-up with each provider.</p><div class="stack">${rows.map(([d,xs])=>`<div class="post"><b>${DAYNAME[d]}</b>${xs.map(x=>`<span class="meta">${(x.site||x.fb)?`<a href="${esc(x.site||x.fb)}" target="_blank" rel="noopener">${esc(x.n)}</a>`:esc(x.n)} · ${esc(townsOf(x).join(", "))}${x.sched?` · ${esc(x.sched)}`:""}</span>`).join("")}</div>`).join("")}</div><p class="where" style="margin:8px 0 0"><a href="/activities">See all homeschool-friendly activities</a></p>`:"";
 }
 function eventCard(ev){
   const d=fmtDate(ev.event_date);
@@ -1694,7 +1696,7 @@ function cellItems(evs,wk,d){
 const DAYSHORT=d=>{ const o=["Mon","Tue","Wed","Thu","Fri"].filter(x=>d.includes(x)); const i=o.map(x=>["Mon","Tue","Wed","Thu","Fri"].indexOf(x));
   return o.length>2&&i[i.length-1]-i[0]===o.length-1?o[0]+"–"+o[o.length-1]:o.join(", "); };
 function weekSummary(WK){ if(!WK.length) return "";
-  return `<div class="post wkcard"><b>Every week</b><span class="meta">Recurring daytime homeschool sessions. Confirm times and sign-up with each provider.</span>${WK.map(x=>`<div class="wkrow"><span>${x.site?`<a href="${esc(x.site)}" target="_blank" rel="noopener">${esc(x.n)}</a>`:esc(x.n)}</span><span class="dd">${esc(DAYSHORT(x.days))}</span><span class="meta">${esc([townsOf(x).join(", "),x.sched||""].filter(Boolean).join(" · "))}</span></div>`).join("")}</div>`; }
+  return `<div class="post wkcard"><b>Every week</b><span class="meta">Recurring daytime homeschool sessions. Confirm times and sign-up with each provider.</span>${WK.map(x=>`<div class="wkrow"><span>${(x.site||x.fb)?`<a href="${esc(x.site||x.fb)}" target="_blank" rel="noopener">${esc(x.n)}</a>`:esc(x.n)}</span><span class="dd">${esc(DAYSHORT(x.days))}</span><span class="meta">${esc([townsOf(x).join(", "),x.sched||""].filter(Boolean).join(" · "))}</span></div>`).join("")}</div>`; }
 // "1:00–2:00 pm", "10am", "9:00 AM", "6pm" -> minutes after midnight (null if no time)
 function startMin(t){ const s=String(t||""); const m=s.match(/(\d{1,2})(?::(\d{2}))?\s*(a\.?m\.?|p\.?m\.?)?/i); if(!m) return null;
   let h=+m[1], mi=+(m[2]||0); if(h>23) return null; let mer=m[3]; if(!mer){ const n=s.slice(m.index+m[0].length).match(/(a\.?m|p\.?m)/i); mer=n?n[1]:(h<7?"pm":"am"); }
@@ -1751,7 +1753,7 @@ function dayAgenda(key,evs,wk,flex){
   let rows=""; for(let h=h0;h<=h1;h++){ const items=timed.filter(x=>Math.floor(x.m/60)===h);
     rows+=`<div class="ag-row${items.length?" busy":""}"><span class="ag-h">${hrLabel(h)}</span><div class="ag-slot">${items.map(x=>agendaItem(x.ev)).join("")}</div></div>`; }
   const step=n=>{ const x=new Date(dd); x.setDate(x.getDate()+n); return ymd(x); };
-  const anyTime=untimed.map(x=>agendaItem(x.ev)).join("")+wk.map(x=>`<div class="ag-item k-act"><b>${x.site?`<a href="${esc(x.site)}" target="_blank" rel="noopener">${esc(x.n)}</a>`:esc(x.n)}</b><span class="meta">Weekly session · ${esc(wkTown(x,dd))}${x.sched?" · "+esc(x.sched):""}</span><span class="meta">Times vary. Confirm with the provider.</span></div>`).join("");
+  const anyTime=untimed.map(x=>agendaItem(x.ev)).join("")+wk.map(x=>`<div class="ag-item k-act"><b>${(x.site||x.fb)?`<a href="${esc(x.site||x.fb)}" target="_blank" rel="noopener">${esc(x.n)}</a>`:esc(x.n)}</b><span class="meta">Weekly session · ${esc(wkTown(x,dd))}${x.sched?" · "+esc(x.sched):""}</span><span class="meta">Times vary. Confirm with the provider.</span></div>`).join("");
   return `<div class="agenda"><div class="ag-head"><button class="linkbtn" type="button" data-agday="${step(-1)}" aria-label="Previous day">‹</button><b>${dd.toLocaleDateString("en-US",{weekday:"long",month:"long",day:"numeric"})}</b><button class="linkbtn" type="button" data-agday="${step(1)}" aria-label="Next day">›</button></div>
     ${timed.length?rows:`<p class="where" style="margin:8px 0">No timed events this day.</p>`}
     ${anyTime?`<div class="ag-row busy"><span class="ag-h">Any time</span><div class="ag-slot">${anyTime}</div></div>`:""}</div>${flex||""}`;

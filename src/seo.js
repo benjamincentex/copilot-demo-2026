@@ -53,9 +53,11 @@ export async function directoryListings(env) {
     const bySlug = Object.fromEntries(list.map((x) => [x.slug, x]));
     for (const r of ov) {
       const x = bySlug[r.slug]; if (!x) continue;
-      try { const d = JSON.parse(r.data); for (const k of ["n", "site", "town", "ages", "sched", "d", "tags", "type", "also"]) if (d[k] != null && d[k] !== "") x[k] = d[k]; if (d.hidden) x.hidden = true; if (d.claimed) x.claimed = true; } catch {}
+      try { const d = JSON.parse(r.data); for (const k of ["n", "town", "ages", "sched", "d", "tags", "type", "also"]) if (d[k] != null && d[k] !== "") x[k] = d[k]; for (const k of ["site", "fb"]) if (typeof d[k] === "string") x[k] = d[k]; if (d.hidden) x.hidden = true; if (d.claimed) x.claimed = true; } catch {}
     }
   } catch (e) { console.error("seo listings", e && e.message); }
+  // A Facebook link stored as the website moves to its own field.
+  for (const x of list) if (x.site && /facebook\.com/i.test(x.site)) { if (!x.fb) x.fb = x.site; x.site = ""; }
   const out = list.filter((x) => !x.hidden);
   cache = { at: Date.now(), list: out };
   return out;
@@ -79,6 +81,7 @@ function orgLd(x) {
     address: { "@type": "PostalAddress", addressLocality: x.town === "Bastrop area" ? "Bastrop" : x.town, addressRegion: "TX", addressCountry: "US" },
     areaServed: [x.town, ...(x.also || [])].map((t) => ({ "@type": "City", name: t === "Bastrop area" ? "Bastrop" : t })) };
   if (x.tags && x.tags.length) o.keywords = x.tags.join(", ");
+  if (x.fb) o.sameAs = [x.fb];
   return o;
 }
 function itemListLd(name, items, url) {
@@ -108,7 +111,7 @@ const fmtDate = (d) => new Date(d + "T12:00:00Z").toLocaleDateString("en-US", { 
 // ---- Server-rendered snippets for the main app pages (JavaScript replaces them with the interactive version) ----
 function listingHtml(x) {
   const bits = [TYPE_LABEL[x.type] || "", [x.town, ...(x.also || [])].join(", "), x.ages ? `Ages ${x.ages}` : "", x.sched || ""].filter(Boolean).map(esc).join(" · ");
-  return `<article class="card"><h3><a href="/listing/${esc(x.slug)}">${esc(x.n)}</a></h3><p class="where" style="margin:0">${bits}</p>${x.d ? `<p style="margin:0">${esc(x.d)}</p>` : ""}${x.site ? `<a class="where" href="${esc(x.site)}" rel="noopener">Website ↗</a>` : ""}</article>`;
+  return `<article class="card"><h3><a href="/listing/${esc(x.slug)}">${esc(x.n)}</a></h3><p class="where" style="margin:0">${bits}</p>${x.d ? `<p style="margin:0">${esc(x.d)}</p>` : ""}${x.site || x.fb ? `<span class="where">${[x.site && `<a href="${esc(x.site)}" rel="noopener">Website ↗</a>`, x.fb && `<a href="${esc(x.fb)}" rel="noopener">Facebook ↗</a>`].filter(Boolean).join(" · ")}</span>` : ""}</article>`;
 }
 function eventHtml(e) {
   const where = [e.place, e.town].filter(Boolean).join(", ");
@@ -243,7 +246,7 @@ export async function sitemap(env) {
 export async function llmsTxt(env) {
   const all = await directoryListings(env);
   const ev = await upcomingEvents(env, 60);
-  const line = (x) => `- [${x.n}](${SITE}/listing/${x.slug}): ${[TYPE_LABEL[x.type], [x.town, ...(x.also || [])].join("/"), x.ages ? `ages ${x.ages}` : "", x.sched || ""].filter(Boolean).join("; ")}. ${x.d || ""}${x.site ? ` Website: ${x.site}` : ""}`.trim();
+  const line = (x) => `- [${x.n}](${SITE}/listing/${x.slug}): ${[TYPE_LABEL[x.type], [x.town, ...(x.also || [])].join("/"), x.ages ? `ages ${x.ages}` : "", x.sched || ""].filter(Boolean).join("; ")}. ${x.d || ""}${x.site ? ` Website: ${x.site}` : ""}${x.fb ? ` Facebook: ${x.fb}` : ""}`.trim();
   const towns = TOWNS.filter(([, t]) => townHasPage(all, t));
   return `# CenTex Homeschool Hub
 
@@ -294,8 +297,8 @@ export async function listingPage(env, slug) {
   const path = `/listing/${slug}`;
   const body = `<p class="where" style="margin-top:20px"><a href="/directory">Directory</a>${townSlug ? ` › <a href="/homeschool/${townSlug}">${esc(short)}</a>` : ""}</p>
 <h1>${esc(x.n)}</h1><p class="lead">${esc(label)} in ${esc(short)}, Texas${x.d ? `. ${esc(x.d)}` : ""}</p>
-<div class="card" style="max-width:640px">${facts.map(([k, v]) => `<div><span class="where">${esc(k)}:</span> ${esc(v)}</div>`).join("")}${x.site ? `<div><span class="where">Website:</span> <a href="${esc(x.site)}" rel="noopener">${esc(x.site.replace(/^https?:\/\/(www\.)?/, "").replace(/\/$/, ""))}</a></div>` : ""}</div>
-<p><a class="cta" href="/directory">See it in the directory</a>${x.site ? `<a class="cta" href="${esc(x.site)}" rel="noopener" style="background:var(--surface);color:var(--oak);border:1px solid var(--line)">Visit their website</a>` : ""}</p>
+<div class="card" style="max-width:640px">${facts.map(([k, v]) => `<div><span class="where">${esc(k)}:</span> ${esc(v)}</div>`).join("")}${x.site ? `<div><span class="where">Website:</span> <a href="${esc(x.site)}" rel="noopener">${esc(x.site.replace(/^https?:\/\/(www\.)?/, "").replace(/\/$/, ""))}</a></div>` : ""}${x.fb ? `<div><span class="where">Facebook:</span> <a href="${esc(x.fb)}" rel="noopener">${esc(x.fb.replace(/^https?:\/\/(www\.)?/, "").replace(/\/$/, ""))}</a></div>` : ""}</div>
+<p><a class="cta" href="/directory">See it in the directory</a>${x.site ? `<a class="cta" href="${esc(x.site)}" rel="noopener" style="background:var(--surface);color:var(--oak);border:1px solid var(--line)">Visit their website</a>` : ""}${x.fb ? `<a class="cta" href="${esc(x.fb)}" rel="noopener" style="background:var(--surface);color:var(--oak);border:1px solid var(--line)">Facebook page</a>` : ""}</p>
 ${ev.length ? `<h2>Upcoming events</h2><div class="grid">${ev.map(eventHtml).join("")}</div>` : ""}
 ${qa.length ? `<h2>Questions families asked</h2>${qa.map((q) => `<details class="card" style="margin-bottom:8px"><summary><b>${esc(q.question)}</b></summary><p style="margin:6px 0 0">${esc(q.answer)}</p></details>`).join("")}` : ""}
 ${similar.length ? `<h2>Similar ${esc((TYPE_PLURAL[x.type] || "listings").toLowerCase())} nearby</h2><div class="grid">${similar.map(listingHtml).join("")}</div>` : ""}

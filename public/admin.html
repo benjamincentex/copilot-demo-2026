@@ -275,6 +275,7 @@ html{scroll-behavior:smooth}
         <label>Type<select name="type"><option value="">Pick a type</option><option value="coop">Co-op</option><option value="group">Support group</option><option value="class">Class</option><option value="micro">Microschool / hybrid</option><option value="tutor">Tutor</option><option value="activity">Activity</option></select></label>
         <label>Town<input name="town" maxlength="60" placeholder="e.g. Leander"></label>
         <label>Website<input name="site" maxlength="300" placeholder="https://"></label>
+        <label>Facebook page<input name="fb" maxlength="300" placeholder="facebook.com/…"></label>
         <label>Ages<input name="ages" maxlength="40" placeholder="e.g. 5–12"></label>
         <label>Schedule<input name="sched" maxlength="120" placeholder="e.g. Tuesdays 9–12"></label>
         <label class="full">Tags (comma separated)<input name="tags" maxlength="120" placeholder="e.g. Christian, Classical, Spanish-speaking"></label>
@@ -479,7 +480,7 @@ document.getElementById("fromLink").addEventListener("submit",async e=>{
   e.preventDefault(); const st=$("flStatus"), url=$("fl-url").value.trim(); if(!url){st.className="status err"; st.textContent="Paste a link first."; return;}
   st.className="status"; st.textContent="Reading the page and drafting the listing…";
   const r=await api("/api/admin/listings/draft",{url}); if(!r.ok){st.className="status err"; st.textContent=r.error; return;}
-  const f=$("addForm"), d=r.draft; f.elements.n.value=d.n||""; f.elements.type.value=d.type||""; f.elements.town.value=d.town||""; f.elements.site.value=d.site||""; f.elements.ages.value=d.ages||""; f.elements.sched.value=d.sched||""; f.elements.tags.value=(d.tags||[]).join(", "); f.elements.d.value=d.d||"";
+  const f=$("addForm"), d=r.draft; f.elements.n.value=d.n||""; f.elements.type.value=d.type||""; f.elements.town.value=d.town||""; f.elements.site.value=d.site&&!/facebook\.com/i.test(d.site)?d.site:""; f.elements.fb.value=d.fb||(d.site&&/facebook\.com/i.test(d.site)?d.site:""); f.elements.ages.value=d.ages||""; f.elements.sched.value=d.sched||""; f.elements.tags.value=(d.tags||[]).join(", "); f.elements.d.value=d.d||"";
   const known=(window.L||[]).some(x=>x.n.toLowerCase()===String(d.n).toLowerCase())||r.dupe;
   const miss=[!d.type&&"type",!d.town&&"town"].filter(Boolean);
   st.className="status "+(known||miss.length||r.thin?"err":"ok");
@@ -493,7 +494,7 @@ document.getElementById("addForm").addEventListener("submit",async e=>{
   if(!v("n")||!v("type")||!v("town")){st.className="status err"; st.textContent="Add a name, type and town."; return;}
   if(!addForce){ const dc=await api("/api/admin/dupe-check",{n:v("n"),site:v("site"),town:v("town")}); if(dc.ok&&dc.dupes.length){ addForce=true; st.className="status err"; st.innerHTML="Possible duplicate: "+dc.dupes.map(d=>`<b>${esc(d.name)}</b> (${esc(d.why)}${d.where!=="directory"?", "+esc(d.where):""})`).join("; ")+". Click Publish again to add it anyway."; return; } }
   st.className="status"; st.textContent="Publishing…";
-  const r=await api("/api/admin/listings/create",{n:v("n"),type:v("type"),town:v("town"),site:v("site"),ages:v("ages"),sched:v("sched"),tags:v("tags"),d:v("d"),manager:v("manager"),notify:f.elements.notify.checked,force:addForce});
+  const r=await api("/api/admin/listings/create",{n:v("n"),type:v("type"),town:v("town"),site:v("site"),fb:v("fb"),ages:v("ages"),sched:v("sched"),tags:v("tags"),d:v("d"),manager:v("manager"),notify:f.elements.notify.checked,force:addForce});
   if(!r.ok){ if(r.status===409) addForce=true; st.className="status err"; st.textContent=r.error; return; }
   addForce=false; st.className="status ok"; st.innerHTML=`Live: <a href="/directory" target="_blank" rel="noopener">${esc(v("n"))}</a>${v("manager")?(r.emailed?" · manager emailed":" · manager can sign in to manage it"):""}.`;
   f.reset(); f.elements.notify.checked=true; load();
