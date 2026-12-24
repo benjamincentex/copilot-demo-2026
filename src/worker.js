@@ -80,7 +80,9 @@ function emailShell(env, inner, preheader = "") {
 // Plain-text email -> designed HTML. "Label: https://link" lines become buttons; other links are styled.
 function textToHtml(env, text) {
   const escH = (t) => String(t).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-  const link = (h) => h.replace(/(^|[^"])(https?:\/\/[^\s<"]+[^\s<.,;:!?)"])/g, '$1<a href="$2" style="color:#3546A8">$2</a>');
+  // Full URLs become links; so does a bare "centexhomeschool.org" (not part of a URL or an email address).
+  const link = (h) => h.replace(/(^|[^"])(https?:\/\/[^\s<"]+[^\s<.,;:!?)"])/g, '$1<a href="$2" style="color:#3546A8">$2</a>')
+    .replace(/(?<![\/\w.@-])centexhomeschool\.org(?![\w\/-])/g, '<a href="https://centexhomeschool.org" style="color:#3546A8">centexhomeschool.org</a>');
   // "- Label: https://url" list lines -> the label becomes the link
   const labelLinks = (h) => h.replace(/^(- )?([^\n:<]{3,70}):\s*(https?:\/\/[^\s<]+)$/gm, (m, dash, label, url) => `${dash ? "&bull; " : ""}<a href="${url}" style="color:#3546A8;font-weight:bold">${label}</a>`);
   const paras = String(text).split(/\n{2,}/).map((p) => {
