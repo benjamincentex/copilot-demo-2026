@@ -1536,7 +1536,7 @@ const routes = {
     const site = dec(meta("og:site_name")).trim();
     const locality = (html.match(/"addressLocality"\s*:\s*"([^"]+)"/) || [])[1] || "";
     const text = dec(html.replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>|<noscript[\s\S]*?<\/noscript>/gi, " ").replace(/<[^>]+>/g, " ")).replace(/\s+/g, " ").trim().slice(0, 5000);
-    const TOWNS = ["Liberty Hill", "Leander", "Cedar Park", "Round Rock", "Pflugerville", "Georgetown", "Austin", "Hutto", "Dripping Springs", "Bastrop area"];
+    const TOWNS = ["Liberty Hill", "Leander", "Cedar Park", "Round Rock", "Pflugerville", "Georgetown", "Austin", "Hutto", "Dripping Springs", "Wimberley", "Kyle", "San Marcos", "Bastrop area"];
     const TAGS = ["Christian", "Catholic", "Orthodox Christian", "Latter-day Saint", "Jewish", "Muslim", "Interfaith", "Secular", "Classical", "Charlotte Mason", "Nature-based", "STEM", "Arts", "Gifted / 2e", "Littles welcome", "Spanish-speaking",
       "Gymnastics", "Swim", "Martial arts", "Sports", "Baseball", "Soccer", "Climbing", "Skating", "Dance", "Horseback", "Archery & fencing", "Kid gyms & play", "Bowling & mini golf",
       "Music", "Art", "Theater", "Cooking", "Coding", "Makerspace & robotics", "Chess", "Museums", "Texas history", "Zoos & animals", "Nature centers & gardens", "State parks", "Farms & living history", "Caves", "Stargazing", "Libraries", "Outdoor skills", "Clubs & 4-H"];

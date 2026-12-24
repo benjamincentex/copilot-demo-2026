@@ -16,13 +16,14 @@ const TYPE_ORDER = ["coop", "micro", "class", "group", "tutor", "activity"];
 // Towns that get their own page (only when at least 3 listings serve them).
 export const TOWNS = [
   ["liberty-hill", "Liberty Hill"], ["leander", "Leander"], ["cedar-park", "Cedar Park"], ["georgetown", "Georgetown"],
-  ["round-rock", "Round Rock"], ["pflugerville", "Pflugerville"], ["hutto", "Hutto"], ["austin", "Austin"], ["dripping-springs", "Dripping Springs"], ["bastrop", "Bastrop area"],
+  ["round-rock", "Round Rock"], ["pflugerville", "Pflugerville"], ["hutto", "Hutto"], ["austin", "Austin"], ["dripping-springs", "Dripping Springs"], ["wimberley", "Wimberley"], ["kyle", "Kyle"], ["san-marcos", "San Marcos"], ["bastrop", "Bastrop area"],
 ];
 // Neighboring towns shown on a town page as "Nearby", so smaller towns still get a useful page.
 const NEARBY = {
   "Liberty Hill": ["Leander", "Georgetown"], "Leander": ["Cedar Park", "Liberty Hill"], "Cedar Park": ["Leander", "Austin"], "Georgetown": ["Round Rock", "Liberty Hill"],
   "Round Rock": ["Pflugerville", "Georgetown", "Hutto"], "Pflugerville": ["Round Rock", "Hutto"], "Hutto": ["Round Rock", "Pflugerville", "Georgetown"],
-  "Austin": [], "Dripping Springs": ["Austin"], "Bastrop area": ["Austin"],
+  "Austin": [], "Dripping Springs": ["Wimberley", "Austin"], "Bastrop area": ["Austin"],
+  "Wimberley": ["Dripping Springs", "San Marcos", "Kyle"], "Kyle": ["San Marcos", "Wimberley", "Austin"], "San Marcos": ["Kyle", "Wimberley"],
 };
 const townHasPage = (all, t) => { const own = all.filter((x) => serves(x, t)).length; return own >= 3 || (own >= 1 && own + all.filter((x) => x.type !== "activity" && (NEARBY[t] || []).some((n) => serves(x, n))).length >= 3); };
 // Topic pages across all of Central Texas.
@@ -252,7 +253,7 @@ export async function llmsTxt(env) {
   const towns = TOWNS.filter(([, t]) => townHasPage(all, t));
   return `# CenTex Homeschool Hub
 
-> A free directory of homeschool co-ops, support groups, classes, tutors, microschools and homeschool-friendly activities in Central Texas (Austin, Leander, Cedar Park, Liberty Hill, Round Rock, Pflugerville, Georgetown and the Bastrop area), plus a homeschool event calendar, Texas homeschool law basics and TEFA (Texas Education Freedom Accounts) news.
+> A free directory of homeschool co-ops, support groups, classes, tutors, microschools and homeschool-friendly activities in Central Texas (Austin, Leander, Cedar Park, Liberty Hill, Round Rock, Pflugerville, Georgetown, Hutto, Dripping Springs, Wimberley, Kyle, San Marcos and the Bastrop area), plus a homeschool event calendar, Texas homeschool law basics and TEFA (Texas Education Freedom Accounts) news.
 
 Key facts: Texas homeschools are legally private schools; there is no state registration, testing or teacher-certification requirement. Families withdrawing from public school send a written withdrawal letter. Details and sources: ${SITE}/resources
 
