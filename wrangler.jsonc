@@ -37,6 +37,6 @@
   "send_email": [{ "name": "EMAIL" }],
   // Workers AI screens every post for child-sensitive info, inappropriate language, hostility and drama.
   "ai": { "binding": "AI" },
-  "triggers": { "crons": ["0 13 * * *", "*/10 * * * *"] },
+  "triggers": { "crons": ["0 13 * * *", "*/10 * * * *", "5-55/10 * * * *"] },
   "observability": { "enabled": true }
 }

@@ -363,7 +363,7 @@ document.addEventListener("click",async e=>{
   const b=e.target.closest("[data-inv]"); if(!b) return;
   const ids=[...document.querySelectorAll(".invpick:checked")].map(c=>Number(c.value)); const st=$("invStatus"); st.className="status";
   if(!ids.length){ st.className="status err"; st.textContent="Tick at least one invite."; return; }
-  if(b.dataset.inv==="approve"&&!confirm(`Approve ${ids.length} invite${ids.length===1?"":"s"}? Up to 25 go out right away, then 25 each morning until they're all sent.`)) return;
+  if(b.dataset.inv==="approve"&&!confirm(`Approve ${ids.length} invite${ids.length===1?"":"s"}? A few go out right away and the rest go out in small batches through the day, up to 25 a day, until they're all sent.`)) return;
   if(b.dataset.inv==="discard"&&!confirm(`Discard ${ids.length} invite${ids.length===1?"":"s"}? They won't be sent.`)) return;
   b.disabled=true; st.textContent=b.dataset.inv==="approve"?"Approving and sending today's batch…":"Discarding…";
   const x=await api("/api/admin/invites",{action:b.dataset.inv,ids}); b.disabled=false;

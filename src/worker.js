@@ -389,10 +389,11 @@ function blockMsg(mod) {
 }
 
 // Sends approved ("queued") claim invites, oldest first, up to the daily limit (counted over the last 24 hours).
-async function sendQueuedInvites(env) {
+// Sends a small batch per call (Cloudflare limits how many database and email calls one run can make).
+async function sendQueuedInvites(env, batch = 8) {
   const perDay = Math.max(1, Number(env.INVITES_PER_DAY) || 25);
   const done = await env.DB.prepare("SELECT COUNT(*) AS n FROM claim_invites WHERE status IN ('sent','sending') AND sent_at > datetime('now','-1 day')").first();
-  const room = Math.max(0, perDay - (done.n || 0));
+  const room = Math.min(batch, Math.max(0, perDay - (done.n || 0)));
   const { results } = await env.DB.prepare("SELECT * FROM claim_invites WHERE status='queued' ORDER BY id LIMIT ?").bind(room).all();
   const owner = (env.ADMIN_EMAIL || "").split(",")[0].trim(); let sent = 0; const failed = [];
   for (const r of results) {
@@ -512,7 +513,7 @@ const routes = {
     await env.DB.prepare(`UPDATE claim_invites SET status='queued' WHERE token=? AND status='draft' AND id IN (${ph})`).bind(t, ...ids).run();
     const r = await sendQueuedInvites(env);
     const days = Math.ceil(r.left / r.perDay);
-    return reviewPage("Approved", `<h1>✓ Approved ${results.length} invite${results.length === 1 ? "" : "s"}</h1><p>${r.sent} went out just now.${r.failed.length ? ` <span class="warn" style="display:block;margin-top:8px">Sending stopped at ${r.failed.map(hEsc).join(", ")}: the email service refused it${r.error ? ` (${hEsc(r.error)})` : ""}. Nothing was lost; the rest stay queued and the site tries again tomorrow.</span>` : ""} ${r.left ? `The other ${r.left} go out automatically, ${r.perDay} a day, over the next ${days} day${days === 1 ? "" : "s"}.` : "That's all of them."}</p><p>Claims will arrive in your inbox as "New listing claim" emails to approve. <a href="/api/invites?t=${t}">See the batch</a></p>`);
+    return reviewPage("Approved", `<h1>✓ Approved ${results.length} invite${results.length === 1 ? "" : "s"}</h1><p>${r.sent} went out just now.${r.failed.length ? ` <span class="warn" style="display:block;margin-top:8px">Sending stopped at ${r.failed.map(hEsc).join(", ")}: the email service refused it${r.error ? ` (${hEsc(r.error)})` : ""}. Nothing was lost; the rest stay queued and the site tries again tomorrow.</span>` : ""} ${r.left ? `The other ${r.left} go out automatically in small batches, up to ${r.perDay} a day.` : "That's all of them."}</p><p>Claims will arrive in your inbox as "New listing claim" emails to approve. <a href="/api/invites?t=${t}">See the batch</a></p>`);
   },
   "GET /api/claim/confirm": async (req, env) => {
     const t = clip(new URL(req.url).searchParams.get("t"), 64).replace(/[^a-f0-9]/gi, "");
@@ -2058,8 +2059,10 @@ async function seoPage(request, env, url) {
 
 export default {
   async scheduled(event, env, ctx) {
-    if (event.cron === "*/10 * * * *") { ctx.waitUntil(snapshotSites(env)); ctx.waitUntil(claimInviteDigest(env).catch((e) => console.error("invite digest failed", e && e.message))); }
-    if (event.cron === "0 13 * * *") { ctx.waitUntil(dailyDigest(env)); ctx.waitUntil(monthlyReports(env)); ctx.waitUntil(sendEventReminders(env)); ctx.waitUntil(availReminders(env)); ctx.waitUntil(sendWeeklyQuote(env)); ctx.waitUntil(sendQueuedInvites(env).catch((e) => console.error("invite queue failed", e && e.message))); }
+    if (event.cron === "*/10 * * * *") { ctx.waitUntil(snapshotSites(env)); }
+    // Claim invites run on their own schedule: review digest plus a small batch of approved invites (25 a day max).
+    if (event.cron === "5-55/10 * * * *") { ctx.waitUntil(claimInviteDigest(env).catch((e) => console.error("invite digest failed", e && e.message)).then(() => sendQueuedInvites(env, 8)).catch((e) => console.error("invite queue failed", e && e.message))); return; }
+    if (event.cron === "0 13 * * *") { ctx.waitUntil(dailyDigest(env)); ctx.waitUntil(monthlyReports(env)); ctx.waitUntil(sendEventReminders(env)); ctx.waitUntil(availReminders(env)); ctx.waitUntil(sendWeeklyQuote(env)); }
     ctx.waitUntil(processNewsletters(env, 200));
   },
 
