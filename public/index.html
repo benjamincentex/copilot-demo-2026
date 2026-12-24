@@ -1551,7 +1551,7 @@ async function loadAcct(){ const r=await api("/api/account/me"); const had=(wind
 $("cEmailForm").addEventListener("submit",async e=>{
   e.preventDefault(); const email=$("c-email").value.trim();
   if(!/^\S+@\S+\.\S+$/.test(email)){setS("cSignStatus","err","Enter a valid email address.");return;}
-  setS("cSignStatus","","Sending…"); const r=await api("/api/auth/request-code",{email});
+  setS("cSignStatus","","Sending…"); const r=await api("/api/auth/request-code",{email,path:location.pathname});
   if(!r.ok){setS("cSignStatus","err",r.error);return;}
   $("cEmailForm").hidden=true; $("cCodeForm").hidden=false; $("c-code").focus(); setS("cSignStatus","ok","Code sent. Check your inbox.");
 });
@@ -2084,7 +2084,12 @@ document.addEventListener("click",e=>{ const r=e.target.closest("[data-newsr]"),
   if(r){ newsRegion=r.dataset.newsr; document.querySelectorAll("[data-newsr]").forEach(x=>x.setAttribute("aria-selected",x===r)); renderNews(); }
   if(t){ newsTopic=t.dataset.newst; renderNews(); } });
 api("/api/news").then(r=>{ NEWS=(r.ok&&r.news)||[]; renderNews(); });
-initPages(); render(); renderQuiz(); renderRegistration(); loadOverrides(); loadAcct(); loadBoard(); loadEvents(); loadQuestions(); loadJobs();
+// Sign-in link from the code email (#signin=123456&e=you%40x.org): read it once, then clear it from the address bar.
+const SIGNIN_LINK=(()=>{ const m=(location.hash||"").match(/^#signin=(\d{6})&e=([^&]+)$/); if(!m) return null; history.replaceState(null,"",location.pathname+location.search); try{ return {code:m[1],email:decodeURIComponent(m[2])}; }catch{ return null; } })();
+function applySigninLink(){ if(!SIGNIN_LINK||acct.signedIn) return;
+  placeAcct(true); showSignIn(); $("c-email").value=SIGNIN_LINK.email; $("cEmailForm").hidden=true; $("cCodeForm").hidden=false; $("c-code").value=SIGNIN_LINK.code;
+  setS("cSignStatus","ok","Your code is filled in. Tap Sign in."); setTimeout(()=>$("cCodeForm").querySelector("button[type=submit]").focus({preventScroll:true}),450); }
+initPages(); render(); renderQuiz(); renderRegistration(); loadOverrides(); loadAcct().then(applySigninLink); loadBoard(); loadEvents(); loadQuestions(); loadJobs();
 // Scatter bluebonnets and draw the park-day gathering (seeded so it looks the same every load).
 (function(){
   let seed=11; const rnd=()=>((seed=(seed*16807)%2147483647)/2147483647);

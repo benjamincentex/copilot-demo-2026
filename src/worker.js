@@ -694,10 +694,15 @@ const routes = {
     const recent = await env.DB.prepare("SELECT COUNT(*) AS n FROM login_codes WHERE email=? AND created_at>?").bind(email, now() - 15 * 60000).first();
     if (recent.n >= MAX_CODES_PER_15_MIN) return bad("Too many codes requested. Wait 15 minutes and try again.", 429);
     const code = sixDigitCode();
+    // The email's button opens the page the code was requested from, with the email and code filled in.
+    // Only plain same-site paths are accepted; the code rides in the #fragment so it never reaches server logs.
+    const p = typeof (b && b.path) === "string" ? b.path : "";
+    const path = /^\/(?!\/)[A-Za-z0-9\-._\/]{0,80}$/.test(p) ? p : "/leaders.html";
+    const signinUrl = `${env.SITE_URL || "https://centexhomeschool.org"}${path}#signin=${code}&e=${encodeURIComponent(email)}`;
     let sent = false;
     try {
       sent = await sendMail(env, email, `Your CenTex Homeschool Hub sign-in code: ${code}`,
-        `Your sign-in code is ${code}\n\nEnter it on the site within ${CODE_MINUTES} minutes to manage your listing.\n\nIf you didn't ask for this, you can ignore this email.\n\nCenTex Homeschool Hub`);
+        `Your sign-in code is ${code}\n\nSign in with this code: ${signinUrl}\n\nOr enter the code on the site within ${CODE_MINUTES} minutes.\n\nIf you didn't ask for this, you can ignore this email.\n\nCenTex Homeschool Hub`);
     } catch (e) { console.error("code send failed", e.code, e.message); return bad("We couldn't send the email. Check the address and try again.", 502); }
     if (!sent) return bad("Email sign-in isn't switched on yet. Please check back soon.", 503);
     await env.DB.prepare("INSERT INTO login_codes (email, code_hash, expires_at, created_at) VALUES (?,?,?,?)")

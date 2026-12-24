@@ -393,13 +393,17 @@ let me=null, overrides={};
 const bySlug=()=>Object.fromEntries(L.map(x=>[sid(x),x]));
 function current(x){const o=overrides[sid(x)]||{}; return {...x,...o,avail:o.avail||{s:"unknown",when:""}};}
 $("c-listing").innerHTML=L.slice().sort((a,b)=>a.n.localeCompare(b.n)).map(x=>`<option value="${esc(sid(x))}">${esc(x.n)} (${esc(x.town)})${x.test?" · demo":""}</option>`).join("");
+// Sign-in link from the code email (#signin=123456&e=you%40x.org): read it once, then clear it from the address bar.
+const SIGNIN_LINK=(()=>{ const m=(location.hash||"").match(/^#signin=(\d{6})&e=([^&]+)$/); if(!m) return null; history.replaceState(null,"",location.pathname+location.search); try{ return {code:m[1],email:decodeURIComponent(m[2])}; }catch{ return null; } })();
+if(SIGNIN_LINK){ $("s-email").value=SIGNIN_LINK.email; $("codeForm").hidden=true; $("verifyForm").hidden=false; $("s-code").value=SIGNIN_LINK.code;
+  setStatus("verifyStatus","ok","Your code is filled in. Tap Sign in."); setTimeout(()=>$("verifyForm").querySelector("button[type=submit]").focus(),0); }
 const wanted=decodeURIComponent((location.hash||"").slice(1)); if(wanted&&bySlug()[wanted]) $("c-listing").value=wanted;
 
 $("codeForm").addEventListener("submit",async e=>{
   e.preventDefault(); const email=$("s-email").value.trim();
   if(!/^\S+@\S+\.\S+$/.test(email)){setStatus("codeStatus","err","Enter a valid email address.");return;}
   setStatus("codeStatus","","Sending…");
-  const r=await api("/api/auth/request-code",{email});
+  const r=await api("/api/auth/request-code",{email,path:location.pathname});
   if(!r.ok){setStatus("codeStatus","err",r.error);return;}
   setStatus("codeStatus","","");
   $("codeForm").hidden=true; $("verifyForm").hidden=false; $("s-code").focus();
