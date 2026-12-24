@@ -380,6 +380,24 @@ function blockMsg(mod) {
   return "This can't be posted as written. Please keep it kind, family-friendly and focused on homeschooling, then try again.";
 }
 
+// Sends approved ("queued") claim invites, oldest first, up to the daily limit (counted over the last 24 hours).
+async function sendQueuedInvites(env) {
+  const perDay = Math.max(1, Number(env.INVITES_PER_DAY) || 25);
+  const done = await env.DB.prepare("SELECT COUNT(*) AS n FROM claim_invites WHERE status IN ('sent','sending') AND sent_at > datetime('now','-1 day')").first();
+  const room = Math.max(0, perDay - (done.n || 0));
+  const { results } = await env.DB.prepare("SELECT * FROM claim_invites WHERE status='queued' ORDER BY id LIMIT ?").bind(room).all();
+  const owner = (env.ADMIN_EMAIL || "").split(",")[0].trim(); let sent = 0; const failed = [];
+  for (const r of results) {
+    // Claim the row first so overlapping runs can't send twice.
+    const lock = await env.DB.prepare("UPDATE claim_invites SET status='sending', sent_at=datetime('now') WHERE id=? AND status='queued'").bind(r.id).run();
+    if (!lock.meta.changes) continue;
+    const ok = await sendMail(env, r.to_email, r.subject, r.body, null, { replyTo: owner, fromName: "Berkli at CenTex Homeschool Hub" });
+    await env.DB.prepare("UPDATE claim_invites SET status=?, sent_at=datetime('now') WHERE id=?").bind(ok ? "sent" : "failed", r.id).run();
+    ok ? sent++ : failed.push(r.listing);
+  }
+  const left = (await env.DB.prepare("SELECT COUNT(*) AS n FROM claim_invites WHERE status='queued'").first()).n || 0;
+  return { sent, failed, left, perDay };
+}
 // ---- Claim invites: drafts are queued in claim_invites; the owner gets one review email and sends them with one click ----
 async function claimInviteDigest(env) {
   const to = (env.ADMIN_EMAIL || "").split(",")[0].trim(); if (!to) return;
@@ -459,11 +477,11 @@ const routes = {
     const drafts = results.filter((r) => r.status === "draft"), done = results.filter((r) => r.status !== "draft" && r.status !== "discarded");
     return reviewPage("Claim invites", `<h1>Claim invites</h1>
       <p class="muted">${drafts.length ? `${drafts.length} ready to send. Untick any you don't want to send yet. Each goes from "Berkli at CenTex Homeschool Hub" with replies to your inbox.` : "Nothing left to send in this batch."}</p>
-      ${done.length ? `<p>${done.map((r) => `${r.status === "sent" ? "✓" : "⚠"} ${hEsc(r.listing)}: ${r.status === "sent" ? "sent " + hEsc(String(r.sent_at || "").slice(0, 16)) + " UTC" : "didn't send"}`).join("<br>")}</p>` : ""}
+      ${done.length ? `<p>${done.map((r) => `${r.status === "sent" ? "✓" : r.status === "queued" ? "⏳" : "⚠"} ${hEsc(r.listing)}: ${r.status === "sent" ? "sent " + hEsc(String(r.sent_at || "").slice(0, 16)) + " UTC" : r.status === "queued" ? "approved, waiting for its day (25 go out daily)" : "didn't send"}`).join("<br>")}</p>` : ""}
       ${drafts.length ? `<form method="post" action="/api/invites"><input type="hidden" name="t" value="${t}">
       ${drafts.map((r) => `<details style="border-top:1px solid #E8DCCB;padding:10px 0"><summary style="cursor:pointer"><label style="display:inline-flex;gap:8px;align-items:center"><input type="checkbox" name="id" value="${r.id}" checked style="width:auto"> <b>${hEsc(r.listing)}</b></label> <span class="muted">· ${hEsc(r.to_email)}</span></summary>
         <p class="muted" style="margin:8px 0 4px">Subject: ${hEsc(r.subject)}</p><pre style="white-space:pre-wrap;font:inherit;background:#F8F1E7;border-radius:10px;padding:12px;margin:0">${hEsc(r.body)}</pre></details>`).join("")}
-      <div class="row" style="margin-top:16px"><button class="ok" name="action" value="send">Send selected</button><button class="no" name="action" value="discard">Discard selected</button></div></form>` : ""}`);
+      <div class="row" style="margin-top:16px"><button class="ok" name="action" value="send">Approve selected (25 go out a day)</button><button class="no" name="action" value="discard">Discard selected</button></div></form>` : ""}`);
   },
   "POST /api/invites": async (req, env) => {
     const f = await req.formData(); const t = clip(f.get("t"), 64).replace(/[^a-f0-9]/gi, ""), action = String(f.get("action") || "");
@@ -475,16 +493,11 @@ const routes = {
       await env.DB.prepare(`UPDATE claim_invites SET status='discarded' WHERE token=? AND status='draft' AND id IN (${ph})`).bind(t, ...ids).run();
       return reviewPage("Discarded", `<h1>Discarded ${results.length}</h1><p>Nothing was sent to them. <a href="/api/invites?t=${t}">Back to the batch</a></p>`);
     }
-    const owner = (env.ADMIN_EMAIL || "").split(",")[0].trim(); let sent = 0; const failed = [];
-    for (const r of results) {
-      // Claim the row first so a double-click can't send twice.
-      const lock = await env.DB.prepare("UPDATE claim_invites SET status='sending' WHERE id=? AND status='draft'").bind(r.id).run();
-      if (!lock.meta.changes) continue;
-      const ok = await sendMail(env, r.to_email, r.subject, r.body, null, { replyTo: owner, fromName: "Berkli at CenTex Homeschool Hub" });
-      await env.DB.prepare("UPDATE claim_invites SET status=?, sent_at=datetime('now') WHERE id=?").bind(ok ? "sent" : "failed", r.id).run();
-      ok ? sent++ : failed.push(r.listing);
-    }
-    return reviewPage("Sent", `<h1>✓ Sent ${sent} invite${sent === 1 ? "" : "s"}</h1>${failed.length ? `<p class="warn">Didn't send: ${failed.map(hEsc).join(", ")}. Check the owner page for email errors.</p>` : ""}<p>Claims will arrive in your inbox as "New listing claim" emails to approve. <a href="/api/invites?t=${t}">See the batch</a></p>`);
+    // Approved invites join a queue; at most INVITES_PER_DAY (default 25) go out per day, oldest first.
+    await env.DB.prepare(`UPDATE claim_invites SET status='queued' WHERE token=? AND status='draft' AND id IN (${ph})`).bind(t, ...ids).run();
+    const r = await sendQueuedInvites(env);
+    const days = Math.ceil(r.left / r.perDay);
+    return reviewPage("Approved", `<h1>✓ Approved ${results.length} invite${results.length === 1 ? "" : "s"}</h1><p>${r.sent} went out just now${r.failed.length ? ` (didn't send: ${r.failed.map(hEsc).join(", ")}; check the owner page for email errors)` : ""}. ${r.left ? `The other ${r.left} go out automatically, ${r.perDay} a day, over the next ${days} day${days === 1 ? "" : "s"}.` : "That's all of them."}</p><p>Claims will arrive in your inbox as "New listing claim" emails to approve. <a href="/api/invites?t=${t}">See the batch</a></p>`);
   },
   "GET /api/claim/confirm": async (req, env) => {
     const t = clip(new URL(req.url).searchParams.get("t"), 64).replace(/[^a-f0-9]/gi, "");
@@ -1984,7 +1997,7 @@ async function seoPage(request, env, url) {
 export default {
   async scheduled(event, env, ctx) {
     if (event.cron === "*/10 * * * *") { ctx.waitUntil(snapshotSites(env)); ctx.waitUntil(claimInviteDigest(env).catch((e) => console.error("invite digest failed", e && e.message))); }
-    if (event.cron === "0 13 * * *") { ctx.waitUntil(dailyDigest(env)); ctx.waitUntil(monthlyReports(env)); ctx.waitUntil(sendEventReminders(env)); ctx.waitUntil(availReminders(env)); ctx.waitUntil(sendWeeklyQuote(env)); }
+    if (event.cron === "0 13 * * *") { ctx.waitUntil(dailyDigest(env)); ctx.waitUntil(monthlyReports(env)); ctx.waitUntil(sendEventReminders(env)); ctx.waitUntil(availReminders(env)); ctx.waitUntil(sendWeeklyQuote(env)); ctx.waitUntil(sendQueuedInvites(env).catch((e) => console.error("invite queue failed", e && e.message))); }
     ctx.waitUntil(processNewsletters(env, 200));
   },
 
