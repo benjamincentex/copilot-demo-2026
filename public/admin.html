@@ -260,6 +260,7 @@ html{scroll-behavior:smooth}
     <p class="status" id="osStatus" role="status" style="margin:8px 0 0"></p></div>
   <div id="tools" hidden>
     <div class="box"><h2>At a glance</h2><div class="stats4" id="stats"></div><div class="drill" id="drill" hidden></div><p class="where" id="emailLine" style="margin:0"></p></div>
+    <div class="box" id="newsletter"><h2>Monthly newsletter</h2><p class="where" style="margin:0">Each month's draft appears here. Preview it, send yourself a test, then approve it to email every subscriber. Each copy has its own unsubscribe link.</p><p class="where" id="nlInfo" style="margin:0"></p><div id="nlList" class="where"></div><span class="status" id="nlStatus" role="status"></span></div>
     <div class="box" id="addListing"><h2>Add a listing</h2><p class="where" style="margin:0">Goes live in the directory right away, no review needed. Add a manager email to let a group leader update it themselves.</p>
       <form id="fromLink" novalidate style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><input id="fl-url" type="text" inputmode="url" autocapitalize="off" placeholder="Paste a website or Facebook page to fill this in automatically" style="flex:1 1 300px;font:inherit;font-size:14px;padding:9px 12px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink)"><button class="btn sm" type="submit">Create from link</button><span class="status" id="flStatus" role="status" style="flex-basis:100%"></span></form>
       <form id="addForm" class="reqform" novalidate>
@@ -284,7 +285,6 @@ html{scroll-behavior:smooth}
     <div class="box" id="newsAdmin"><h2>News page</h2><p class="where" style="margin:0">Stories are added automatically each week with a short summary and a link to the source. Hide anything you don't want on the site.</p><div id="newsAdminList" class="where">No stories yet.</div></div>
     <div class="box" id="referrals"><h2>Top referrers</h2><p class="where" style="margin:0">Every subscriber gets a personal share link in their welcome email, each newsletter and event reminders. Signups through a link are credited here, so you can thank (or later reward) your best ambassadors.</p><div id="refList" class="where">No referred signups yet.</div></div>
     <div class="box" id="flags"><h2>Blocked posts</h2><p class="where" style="margin:0">Every post is screened automatically. Anything with child-sensitive details, inappropriate language, hostility, drama or spam is never published; the poster is asked to rewrite it. Nothing here needs action. It's a log for your peace of mind.</p><div id="flagList" class="where">Nothing blocked yet.</div></div>
-    <div class="box" id="newsletter"><h2>Monthly newsletter</h2><p class="where" style="margin:0">Each month's draft appears here. Preview it, send yourself a test, then approve it to email every subscriber. Each copy has its own unsubscribe link.</p><p class="where" id="nlInfo" style="margin:0"></p><div id="nlList" class="where"></div><span class="status" id="nlStatus" role="status"></span></div>
     <div class="box"><h2>Live "Looking for" posts</h2><p class="where" style="margin:0">Posts go up right away. Remove anything that breaks the rules.</p><div id="mPosts" class="where">No posts yet.</div></div>
     <div class="box"><h2>Paid plans</h2><p class="where" style="margin:0">After a vendor pays in Stripe, set their plan here. Featured adds the banner, photos, Register button and free job posts.</p>
       <form id="planForm" class="row" novalidate style="display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end">
@@ -493,6 +493,8 @@ async function load(){
     if(SIGNIN_LINK){ $("os-email").value=SIGNIN_LINK.email; $("ownerCode").hidden=false; $("os-code").value=SIGNIN_LINK.code; $("osStatus").textContent="Your code is filled in. Tap Sign in."; $("ownerCode").querySelector("button[type=submit]").focus(); }
     return;}
   $("tools").hidden=false;
+  // Links like /admin.html#newsletter (from the "draft is ready" email): jump there once the tools are visible.
+  { const h=decodeURIComponent((location.hash||"").slice(1)); const t=/^[\w-]+$/.test(h)&&document.getElementById(h); if(t) setTimeout(()=>t.scrollIntoView({behavior:"smooth",block:"start"}),300); }
   const [sum,cl]=await Promise.all([api("/api/admin/summary"),api("/api/admin/claims")]);
   if(sum.ok){
     $("stats").innerHTML=[["subscribers","Newsletter subscribers",sum.subscribers],["alerts","Alert sign-ups",sum.alerts],["claimed","Claimed listings",sum.claimedListings],["quizzes","Quizzes finished",sum.quizzes],["submissions","New form submissions",sum.newSubmissions],["outbox","Alert emails waiting",sum.queuedEmails]].map(([k,l,n])=>`<button type="button" data-drill="${k}" aria-expanded="false"><b>${n}</b><span>${l}</span><span>See list ›</span></button>`).join("");
