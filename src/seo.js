@@ -132,7 +132,9 @@ export async function appPageExtras(env, path, faqHtml) {
     const all0 = await directoryListings(env);
     out.fill.statListings = String(all0.filter((x) => x.type !== "activity").length);
     out.fill.statActivities = String(all0.filter((x) => x.type === "activity").length);
-    out.fill.statTowns = String(new Set(all0.flatMap((x) => [x.town, ...(x.also || [])]).filter(Boolean)).size);
+    // Same definition as the app: towns the directory covers (its town filter) that have at least one listing.
+    const seenT = new Set(all0.flatMap((x) => [x.town, ...(x.also || [])]));
+    out.fill.statTowns = String(TOWNS.filter(([, t]) => seenT.has(t)).length);
   } catch {}
   if (path === "/" || path === "/directory" || path === "/activities") {
     const all = await directoryListings(env);

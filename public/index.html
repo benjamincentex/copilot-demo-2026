@@ -1167,6 +1167,8 @@ const FIELD_TAGS=new Set(["Texas history","Museums","Zoos & animals","Nature cen
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 
 function townsOf(x){return [x.town].concat(x.also||[])}
+// Towns the directory covers: the ones in the town filter that have at least one listing (field-trip spots elsewhere in Texas don't count).
+function coveredTowns(){ const seen=new Set(L.filter(x=>!x.test).flatMap(townsOf)); return TOWNS.filter(t=>t!=="All"&&seen.has(t)).length; }
 function matches(x){
   if(x.test) return false;
   if(state.section!=="all"&&(state.section==="activity")!==(x.type==="activity")) return false;
@@ -1487,7 +1489,7 @@ document.querySelectorAll("[data-plan]").forEach(b=>b.addEventListener("click",(
 document.querySelectorAll("[data-kind]").forEach(a=>a.addEventListener("click",e=>{e.preventDefault();goForm(a.dataset.kind);}));
 
 $("statListings").textContent=L.filter(x=>!x.test&&x.type!=="activity").length; $("statActivities").textContent=L.filter(x=>!x.test&&x.type==="activity").length;
-$("statTowns").textContent=new Set(L.filter(x=>!x.test).flatMap(townsOf)).size;
+$("statTowns").textContent=coveredTowns();
 
 $("showAll").onclick=()=>{showAll=true;render();};
 // ---- Listing data shared with the leader page ----
@@ -1500,7 +1502,7 @@ async function loadOverrides(){
   // Listings the owner unpublished
   for(let i=L.length-1;i>=0;i--){ const o=r.overrides[sid(L[i])]; if(o&&o.hidden) L.splice(i,1); }
   $("statListings").textContent=L.filter(x=>!x.test&&x.type!=="activity").length; $("statActivities").textContent=L.filter(x=>!x.test&&x.type==="activity").length;
-  $("statTowns").textContent=new Set(L.filter(x=>!x.test).flatMap(townsOf)).size;
+  $("statTowns").textContent=coveredTowns();
   Object.entries(r.overrides).forEach(([id,o])=>{const x=L.find(v=>sid(v)===id); if(!x) return;
     ["d","ages","sched","cost","members"].forEach(k=>{if(o[k]) x[k]=o[k];});
     ["site","fb"].forEach(k=>{ if(typeof o[k]==="string") x[k]=o[k]; }); // website and Facebook can be cleared
