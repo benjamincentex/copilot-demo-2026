@@ -12,7 +12,7 @@ Draft is written by the 25th of the prior month. Reading time: about 4 minutes.
    a reluctant learner, working parents, special needs, skeptical relatives) with honest, practical ideas
    and where to find support locally.
 4. **Seasonal corner** — something tied to the time of year: holidays (Thanksgiving, Christmas, spring
-   break), back-to-school and planning the new year (Jul–Aug), spring registration season (Jan–Mar),
+   break), back-to-school and planning the new year (Jul–Aug), the new year and registration season for next school year (Jan–Mar; that is winter, so never call it spring),
    end-of-year wrap-up and portfolios (May), summer break ideas and camps (Jun), Texas history and
    independence (Mar), testing/evaluation season if families choose it. Ideas families can use that month.
 5. **Coming up** — 3–6 public events and deadlines for the month ahead, pulled from the site calendar
@@ -35,6 +35,7 @@ Draft is written by the 25th of the prior month. Reading time: about 4 minutes.
 11. **Sign-off** — Berkli, plus "hit reply and tell me about a group we're missing."
 
 ## Rules
+- Match the real season: Dec–Feb is winter, Mar–May spring, Jun–Aug summer, Sep–Nov fall. A January issue is a new-year, winter issue.
 - Original writing only; no copied paragraphs. Facts and dates must come from a source checked that month.
 - No prices for paid plans (paid plans are off for launch).
 - Keep `{{social_links}}` at the start of the footer (Facebook/Instagram links, blank until set), `{{referral_url}}` in the share box and `{{unsubscribe_url}}` and `{{mailing_address}}` in the footer; the site fills them in per subscriber.
