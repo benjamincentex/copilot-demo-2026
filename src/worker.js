@@ -829,8 +829,26 @@ const routes = {
     const dup = await env.DB.prepare("SELECT 1 FROM claims WHERE slug=? AND email=? AND status='pending'").bind(slug, email).first();
     if (!dup) {
       let ver = null; try { ver = await verifyClaim(env, slug, email, normSite(b.proof)); } catch (e) { console.error("verify failed", e && e.message); }
-      await env.DB.prepare("INSERT INTO claims (slug, listing, town, email, name, role, note, type, verify) VALUES (?,?,?,?,?,?,?,?,?)")
+      const ins = await env.DB.prepare("INSERT INTO claims (slug, listing, town, email, name, role, note, type, verify) VALUES (?,?,?,?,?,?,?,?,?)")
         .bind(slug, clip(b.listing, 140), clip(b.town, 60), email, clip(b.name, 80), clip(b.role, 60), clip(b.note, 500), clip(b.type, 20), ver ? JSON.stringify(ver) : null).run();
+      // The owner's rule: approve instantly only when they signed in with the exact address a claim invite was sent to.
+      // Every other claim (including website matches) waits for the owner to verify.
+      const invited = await env.DB.prepare("SELECT 1 FROM claim_invites WHERE slug=? AND lower(to_email)=? AND status='sent'").bind(slug, email.toLowerCase()).first();
+      if (invited) {
+        const stamp = new Date().toISOString();
+        await env.DB.batch([
+          env.DB.prepare("INSERT OR REPLACE INTO listing_owners (slug, email, name, role, approved_at) VALUES (?,?,?,?,?)").bind(slug, email, clip(b.name, 80), clip(b.role, 60), stamp),
+          env.DB.prepare("UPDATE claims SET status='approved', reviewed_at=? WHERE id=?").bind(stamp, ins.meta.last_row_id),
+        ]);
+        const prevRow = await env.DB.prepare("SELECT data FROM listing_overrides WHERE slug=?").bind(slug).first();
+        const prev = prevRow ? JSON.parse(prevRow.data) : {};
+        await env.DB.prepare("INSERT INTO listing_overrides (slug, data, updated_at, updated_by) VALUES (?,?,?,?) ON CONFLICT(slug) DO UPDATE SET data=excluded.data, updated_at=excluded.updated_at")
+          .bind(slug, JSON.stringify({ ...prev, claimed: true }), stamp, "invite").run();
+        await notifyOwner(env, `Claimed: ${clip(b.listing, 140)} (approved automatically)`,
+          `${clip(b.name, 80)}${clip(b.role, 60) ? " (" + clip(b.role, 60) + ")" : ""} now manages ${clip(b.listing, 140)}.\nEmail: ${email}\nApproved automatically: they signed in with the address the claim invite went to.\n\nNothing to do. You can remove their access on the owner page if this looks wrong.`);
+        try { await sendManagerWelcome(env, { to: email, name: clip(b.name, 80), listing: clip(b.listing, 140), slug, why: `You're all set: ${clip(b.listing, 140)} is yours to manage.` }); } catch (e) { console.error("welcome failed", e && e.message); }
+        return json({ ok: true, approved: true });
+      }
       await notifyOwner(env, `New listing claim: ${clip(b.listing, 140)}`,
         `${clip(b.name, 80)}${clip(b.role, 60) ? " (" + clip(b.role, 60) + ")" : ""} wants to manage ${clip(b.listing, 140)}.\nEmail: ${email}${clip(b.note, 500) ? "\nNote: " + clip(b.note, 500) : ""}\n\nVerification: ${!ver ? "couldn't check" : ver.level === "strong" ? "STRONG MATCH (" + [ver.domainMatch && "email matches their website domain", ver.emailOnSite && "email is listed on their website", ver.proofChecked && "proof link mentions their email"].filter(Boolean).join(", ") + ")" : ver.freeEmail ? "personal email address, not linked to their website. Check before approving." : "no match found on their website. Check before approving."}`);
       try {
