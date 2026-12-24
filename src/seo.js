@@ -124,6 +124,13 @@ export async function appPageExtras(env, path, faqHtml) {
   const out = { ld: [], fill: {} };
   const names = { "/directory": "Directory", "/activities": "Activities", "/calendar": "Calendar", "/resources": "How to homeschool in Texas", "/news": "News", "/community": "Community", "/jobs": "Jobs", "/texas-history": "Texas history", "/newsletter": "Newsletter" };
   if (path !== "/" && names[path]) out.ld.push(breadcrumbLd([["Home", "/"], [names[path], path]]));
+  // Hero counters carry real numbers in the HTML (the app updates them again on load).
+  try {
+    const all0 = await directoryListings(env);
+    out.fill.statListings = String(all0.filter((x) => x.type !== "activity").length);
+    out.fill.statActivities = String(all0.filter((x) => x.type === "activity").length);
+    out.fill.statTowns = String(new Set(all0.flatMap((x) => [x.town, ...(x.also || [])]).filter(Boolean)).size);
+  } catch {}
   if (path === "/" || path === "/directory" || path === "/activities") {
     const all = await directoryListings(env);
     const xs = all.filter((x) => (path === "/activities" ? x.type === "activity" : x.type !== "activity")).sort((a, b) => a.n.localeCompare(b.n));
@@ -163,6 +170,7 @@ a{color:var(--bonnet)}header{display:flex;justify-content:space-between;align-it
 header a.brand{font-family:"Young Serif",Georgia,serif;font-size:21px;color:var(--ink);text-decoration:none}header nav a{margin-left:14px;color:var(--ink);text-decoration:none;font-weight:600;font-size:15px}
 .lead{color:var(--muted);font-size:18px;max-width:62ch}.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:12px}
 .card{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:16px;display:flex;flex-direction:column;gap:6px}.card h3{margin:0;font-size:17px}.where{color:var(--muted);font-size:14px}
+.guide ul,.guide ol{padding-left:22px}.guide li{margin-bottom:6px}.guide .btn{display:inline-block;background:var(--oak);color:var(--bg);padding:10px 16px;border-radius:10px;text-decoration:none;font-weight:600;margin:6px 8px 0 0}.guide h4,.guide h3{font-family:"Young Serif",Georgia,serif;font-weight:400;font-size:20px;margin:22px 0 8px}
 .cta{display:inline-block;background:var(--oak);color:var(--bg);padding:11px 18px;border-radius:10px;text-decoration:none;font-weight:600;margin:6px 8px 0 0}
 footer{margin:48px 0 30px;padding-top:18px;border-top:1px solid var(--line)}
 </style></head><body><div class="wrap">
@@ -224,7 +232,7 @@ ${nearby.length ? `<h2>Nearby in ${esc(nearNames)}</h2><p class="where">Co-ops, 
 }
 
 // ---- sitemap.xml and llms.txt ----
-const STATIC_PAGES = [["/", "1.0"], ["/directory", "0.9"], ["/activities", "0.9"], ["/calendar", "0.8"], ["/resources", "0.8"], ["/texas-history", "0.7"], ["/news", "0.6"], ["/community", "0.6"], ["/jobs", "0.6"], ["/newsletter", "0.6"], ["/checklist.html", "0.6"], ["/texas-history-passport.html", "0.6"]];
+const STATIC_PAGES = [["/tefa", "0.8"], ["/texas-homeschool-law", "0.8"], ["/", "1.0"], ["/directory", "0.9"], ["/activities", "0.9"], ["/calendar", "0.8"], ["/resources", "0.8"], ["/texas-history", "0.7"], ["/news", "0.6"], ["/community", "0.6"], ["/jobs", "0.6"], ["/newsletter", "0.6"], ["/checklist.html", "0.6"], ["/texas-history-passport.html", "0.6"]];
 export async function sitemap(env) {
   const today = new Date().toISOString().slice(0, 10);
   const all = await directoryListings(env);
@@ -250,6 +258,8 @@ Key facts: Texas homeschools are legally private schools; there is no state regi
 - [How to homeschool in Texas: law, getting started, TEFA, FAQ](${SITE}/resources)
 - [Texas homeschool news](${SITE}/news)
 - [Texas history for homeschoolers](${SITE}/texas-history)
+- [TEFA for homeschoolers: amounts, approved expenses, 2027–28 application window](${SITE}/tefa)
+- [Texas homeschool law in plain language, including 2025 changes](${SITE}/texas-homeschool-law)
 
 ## By town
 ${towns.map(([s, t]) => `- [Homeschooling in ${t.replace(" area", "")}, TX](${SITE}/homeschool/${s})`).join("\n")}
@@ -294,4 +304,38 @@ ${similar.length ? `<h2>Similar ${esc((TYPE_PLURAL[x.type] || "listings").toLowe
   const ldObjs = [org, breadcrumbLd([["Home", "/"], ["Directory", "/directory"], ...(townSlug ? [[`Homeschooling in ${short}`, `/homeschool/${townSlug}`]] : []), [x.n, path]]), ...ev.map(eventLd)];
   if (qa.length) ldObjs.push({ "@type": "FAQPage", mainEntity: qa.map((q) => ({ "@type": "Question", name: q.question, acceptedAnswer: { "@type": "Answer", text: q.answer } })) });
   return shell({ title, desc, path, body, ldObjs });
+}
+
+// ---- Standalone guides built from the same text as the Getting started page: /tefa and /texas-homeschool-law ----
+const GUIDES = {
+  "tefa": { from: 'id="tefa"', to: 'id="faq"', h1: "TEFA for homeschool families: Texas Education Freedom Accounts explained",
+    title: "TEFA for Homeschoolers: $2,000 Texas ESA, Approved Expenses & 2027–28 Applications | CenTex Homeschool Hub",
+    desc: "How Texas Education Freedom Accounts (TEFA) work for homeschool families: the $2,000 yearly amount, what you can and can't spend it on, approved providers, and the 2027–28 application window (Dec 8, 2026 – Mar 4, 2027).",
+    faqMatch: /TEFA|cost/i },
+  "texas-homeschool-law": { from: 'id="law"', to: 'id="tefa"', h1: "Texas homeschool law in plain language",
+    title: "Texas Homeschool Law 2026: Requirements, Withdrawing & New 2025 Laws (UIL, College) | CenTex Homeschool Hub",
+    desc: "What Texas homeschool law requires and what it doesn't: no registration, testing or teaching certificate, how to withdraw from public school, plus the 2025 laws on UIL access (SB 401), college admissions (HB 3041) and the Homeschool Freedom Act (HB 2674).",
+    faqMatch: /legal|register|degree|tests|days|diplomas|sports/i },
+};
+export async function guidePage(env, key) {
+  const g = GUIDES[key]; if (!g) return null;
+  const html = await (await env.ASSETS.fetch(new Request("https://assets.local/index.html"))).text();
+  const a = html.indexOf(`<div class="rsub" ${g.from}`), b = html.indexOf(`<div class="rsub" ${g.to}`, a + 10);
+  if (a < 0 || b < 0) return null;
+  let sec = html.slice(a, b).replace(/<script[\s\S]*?<\/script>/gi, "").replace(/<button[\s\S]*?<\/button>/gi, "");
+  sec = sec.replace(/<h3>/, "<h2>").replace(/<\/h3>/, "</h2>");
+  const fa = html.indexOf('<div class="faq">'), fb = html.indexOf("</div>", fa);
+  const qa = fa > 0 ? [...html.slice(fa, fb).matchAll(/<details><summary>([\s\S]*?)<\/summary><p>([\s\S]*?)<\/p><\/details>/g)].filter((m) => g.faqMatch.test(m[1])) : [];
+  const plain = (t) => t.replace(/<[^>]+>/g, "").replace(/\s+/g, " ").trim();
+  const path = "/" + key;
+  const body = `<p class="where" style="margin-top:20px"><a href="/resources">Getting started</a> › ${esc(key === "tefa" ? "TEFA" : "Texas homeschool law")}</p>
+<h1>${esc(g.h1)}</h1>
+<div class="guide">${sec}</div>
+${qa.length ? `<h2>Common questions</h2>${qa.map((m) => `<details class="card" style="margin-bottom:8px"><summary><b>${m[1]}</b></summary><p style="margin:6px 0 0">${m[2]}</p></details>`).join("")}` : ""}
+<h2>Find your people</h2><p>Browse <a href="/directory">co-ops, microschools, classes and groups</a> near you, check the <a href="/calendar">homeschool calendar</a>, or read <a href="${key === "tefa" ? "/texas-homeschool-law" : "/tefa"}">${key === "tefa" ? "Texas homeschool law in plain language" : "how TEFA works for homeschoolers"}</a>.</p>
+<p class="where">General information, not legal or financial advice. Rules can change, so check the official sources linked above.</p>`;
+  const ldObjs = [{ "@type": "WebPage", name: g.title, description: g.desc, url: SITE + path, dateModified: new Date().toISOString().slice(0, 10), about: { "@type": "State", name: "Texas" } },
+    breadcrumbLd([["Home", "/"], ["Getting started", "/resources"], [key === "tefa" ? "TEFA" : "Texas homeschool law", path]])];
+  if (qa.length) ldObjs.push({ "@type": "FAQPage", mainEntity: qa.map((m) => ({ "@type": "Question", name: plain(m[1]), acceptedAnswer: { "@type": "Answer", text: plain(m[2]) } })) });
+  return shell({ title: g.title, desc: g.desc, path, body, ldObjs });
 }

@@ -1,5 +1,5 @@
 import { quoteForDate } from "./quotes.js";
-import { appPageExtras, landingPage, listingPage, sitemap, llmsTxt } from "./seo.js";
+import { appPageExtras, landingPage, listingPage, guidePage, sitemap, llmsTxt } from "./seo.js";
 // CenTex Homeschool Hub — API for the directory site.
 // Static pages are served from /public; everything under /api/ runs here.
 //
@@ -1987,7 +1987,7 @@ async function snapshotSites(env, batch = 12) {
 
 // Each main page gets its own title, description and canonical link in the HTML itself, so search engines see them without running JavaScript.
 const SEO = {
-  "/": ["Central Texas Homeschool Directory: Co-ops, Classes & Activities | CenTex Homeschool Hub", "Homeschooling in Central Texas and Austin starts here: find homeschool co-ops, support groups, classes, microschools, tutors and homeschool-friendly activities from Liberty Hill and Leander to Cedar Park, Round Rock, Georgetown and Austin."],
+  "/": ["Central Texas Homeschool Hub: Co-ops, Microschools, Activities & TEFA Guide", "Homeschooling in Central Texas and Austin starts here: find homeschool co-ops, support groups, classes, microschools, tutors and homeschool-friendly activities from Liberty Hill and Leander to Cedar Park, Round Rock, Georgetown and Austin."],
   "/directory": ["Austin & Central Texas Homeschool Co-ops, Groups & Microschools | CenTex Homeschool Hub", "Browse homeschool co-ops, support groups, classes, tutors and hybrid microschools in Austin, Leander, Cedar Park, Liberty Hill, Round Rock, Pflugerville and Georgetown. Filter by town, ages and approach."],
   "/activities": ["Homeschool Activities & Field Trips in Austin and Central Texas | CenTex Homeschool Hub", "Homeschool-friendly sports, gymnastics, swim, martial arts, music, art, STEM, museums, nature centers and Texas history field trips around Austin and Central Texas, with daytime classes."],
   "/calendar": ["Central Texas Homeschool Calendar: Open Houses, Deadlines & Events | CenTex Homeschool Hub", "Homeschool open houses, application deadlines, homeschool days and weekly classes across Austin and Central Texas, color-coded and searchable by town."],
@@ -2033,6 +2033,9 @@ export default {
     if (request.method === "GET" || request.method === "HEAD") {
       if (url.pathname === "/sitemap.xml") return new Response(await sitemap(env), { headers: { "content-type": "application/xml; charset=utf-8", "cache-control": "public, max-age=3600" } });
       if (url.pathname === "/llms.txt") return new Response(await llmsTxt(env), { headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "public, max-age=3600" } });
+      if (url.pathname === "/tefa" || url.pathname === "/texas-homeschool-law") {
+        const html = await guidePage(env, url.pathname.slice(1)); if (html) return new Response(html, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "public, max-age=1800" } });
+      }
       const li = url.pathname.match(/^\/listing\/([a-z0-9-]+)\/?$/);
       if (li) { const html = await listingPage(env, li[1]); return html ? new Response(html, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "public, max-age=1800" } }) : Response.redirect(`${url.origin}/directory`, 301); }
       const lp = url.pathname.match(/^\/homeschool\/([a-z-]+)\/?$/);
