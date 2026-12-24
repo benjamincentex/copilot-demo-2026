@@ -401,7 +401,9 @@ async function sendQueuedInvites(env) {
     sent++;
   }
   const left = (await env.DB.prepare("SELECT COUNT(*) AS n FROM claim_invites WHERE status='queued'").first()).n || 0;
-  return { sent, failed, left, perDay };
+  let error = "";
+  if (failed.length) { try { const e = await env.DB.prepare("SELECT error FROM email_errors ORDER BY id DESC LIMIT 1").first(); error = (e && e.error) || ""; } catch {} }
+  return { sent, failed, left, perDay, error };
 }
 // ---- Claim invites: drafts are queued in claim_invites; the owner gets one review email and sends them with one click ----
 async function claimInviteDigest(env) {
@@ -502,7 +504,7 @@ const routes = {
     await env.DB.prepare(`UPDATE claim_invites SET status='queued' WHERE token=? AND status='draft' AND id IN (${ph})`).bind(t, ...ids).run();
     const r = await sendQueuedInvites(env);
     const days = Math.ceil(r.left / r.perDay);
-    return reviewPage("Approved", `<h1>✓ Approved ${results.length} invite${results.length === 1 ? "" : "s"}</h1><p>${r.sent} went out just now.${r.failed.length ? ` <span class="warn" style="display:block;margin-top:8px">Sending stopped at ${r.failed.map(hEsc).join(", ")}: the email service refused it (see "Email errors" on the owner page). Nothing was lost; the rest stay queued and the site tries again tomorrow.</span>` : ""} ${r.left ? `The other ${r.left} go out automatically, ${r.perDay} a day, over the next ${days} day${days === 1 ? "" : "s"}.` : "That's all of them."}</p><p>Claims will arrive in your inbox as "New listing claim" emails to approve. <a href="/api/invites?t=${t}">See the batch</a></p>`);
+    return reviewPage("Approved", `<h1>✓ Approved ${results.length} invite${results.length === 1 ? "" : "s"}</h1><p>${r.sent} went out just now.${r.failed.length ? ` <span class="warn" style="display:block;margin-top:8px">Sending stopped at ${r.failed.map(hEsc).join(", ")}: the email service refused it${r.error ? ` (${hEsc(r.error)})` : ""}. Nothing was lost; the rest stay queued and the site tries again tomorrow.</span>` : ""} ${r.left ? `The other ${r.left} go out automatically, ${r.perDay} a day, over the next ${days} day${days === 1 ? "" : "s"}.` : "That's all of them."}</p><p>Claims will arrive in your inbox as "New listing claim" emails to approve. <a href="/api/invites?t=${t}">See the batch</a></p>`);
   },
   "GET /api/claim/confirm": async (req, env) => {
     const t = clip(new URL(req.url).searchParams.get("t"), 64).replace(/[^a-f0-9]/gi, "");
@@ -1079,6 +1081,26 @@ const routes = {
     return json({ ok: true, total: t.n, sentNow: sent });
   },
 
+  // Claim invites in the owner console (same queue as the emailed review page).
+  "GET /api/admin/invites": async (req, env) => {
+    const { results } = await env.DB.prepare("SELECT id, listing, slug, to_email, subject, body, status, sent_at, created_at FROM claim_invites WHERE status != 'discarded' ORDER BY CASE status WHEN 'draft' THEN 0 WHEN 'queued' THEN 1 WHEN 'sending' THEN 2 ELSE 3 END, id").all();
+    const today = await env.DB.prepare("SELECT COUNT(*) AS n FROM claim_invites WHERE status IN ('sent','sending') AND sent_at > datetime('now','-1 day')").first();
+    return json({ invites: results, perDay: Math.max(1, Number(env.INVITES_PER_DAY) || 25), sentLast24h: today.n || 0, emailOn: !!env.EMAIL });
+  },
+  "POST /api/admin/invites": async (req, env) => {
+    const b = await body(req) || {};
+    const ids = (Array.isArray(b.ids) ? b.ids : []).map(Number).filter(Boolean).slice(0, 500);
+    if (!ids.length) return bad("Pick at least one invite.");
+    const ph = ids.map(() => "?").join(",");
+    if (b.action === "discard") {
+      const r = await env.DB.prepare(`UPDATE claim_invites SET status='discarded' WHERE status IN ('draft','queued') AND id IN (${ph})`).bind(...ids).run();
+      return json({ ok: true, discarded: r.meta.changes });
+    }
+    if (b.action !== "approve") return bad("Unknown action.");
+    const r = await env.DB.prepare(`UPDATE claim_invites SET status='queued' WHERE status='draft' AND id IN (${ph})`).bind(...ids).run();
+    const q = await sendQueuedInvites(env);
+    return json({ ok: true, approved: r.meta.changes, ...q });
+  },
   "POST /api/admin/newsletter/delete": async (req, env) => {
     const b = await body(req) || {};
     await env.DB.prepare("UPDATE newsletters SET status='deleted' WHERE id=? AND status='draft'").bind(Number(b.id) || 0).run();
