@@ -708,6 +708,25 @@ const routes = {
     return json({ ok: true });
   },
 
+  // Private traffic counter: one row per day + page + referring site, and per day + search term. Bots are skipped.
+  "POST /api/hit": async (req, env) => {
+    const ua = req.headers.get("user-agent") || "";
+    if (!ua || /bot|crawl|spider|slurp|preview|facebookexternalhit|headless|lighthouse|python|curl|wget/i.test(ua)) return json({ ok: true });
+    let b = null; try { b = JSON.parse(await req.text()); } catch {}
+    if (!b) return json({ ok: true });
+    const day = new Date().toISOString().slice(0, 10);
+    const path = (String(b.path || "/").split(/[?#]/)[0].replace(/\/+$/, "") || "/").toLowerCase().slice(0, 120);
+    if (!/^\/[a-z0-9\-\/._]*$/.test(path)) return json({ ok: true });
+    let ref = "";
+    try { const h = new URL(String(b.ref || "")).hostname.replace(/^www\./, "").toLowerCase(); if (h && !/centexhomeschool\.org$/.test(h)) ref = h.slice(0, 80); } catch {}
+    const stmts = [];
+    if (b.kind !== "search") stmts.push(env.DB.prepare("INSERT INTO pageviews (day, path, ref, n) VALUES (?,?,?,1) ON CONFLICT(day, path, ref) DO UPDATE SET n = n + 1").bind(day, path, ref));
+    const q = String(b.q || "").toLowerCase().replace(/[^a-z0-9 &'\-]/g, " ").replace(/\s+/g, " ").trim().slice(0, 60);
+    if (b.kind === "search" && q.length >= 3 && !/@|\d{5,}/.test(q)) stmts.push(env.DB.prepare("INSERT INTO searches (day, q, results, n) VALUES (?,?,?,1) ON CONFLICT(day, q) DO UPDATE SET n = n + 1, results = excluded.results").bind(day, q, Math.max(0, Math.min(999, Number(b.results) || 0))));
+    if (stmts.length) await env.DB.batch(stmts);
+    return json({ ok: true });
+  },
+
   "POST /api/click": async (req, env) => {
     const b = await body(req); if (!b) return json({ ok: true });
     const kind = ["website", "view", "register"].includes(b.kind) ? b.kind : "other";
@@ -1108,6 +1127,23 @@ const routes = {
     await env.DB.prepare("UPDATE newsletters SET status='sending', approved_at=datetime('now'), total=? WHERE id=?").bind(t.n, id).run();
     const sent = await processNewsletters(env, NL_BATCH);
     return json({ ok: true, total: t.n, sentNow: sent });
+  },
+
+  // Traffic report for the owner console and the weekly upkeep task.
+  "GET /api/admin/traffic": async (req, env) => {
+    const days = Math.min(90, Math.max(1, Number(new URL(req.url).searchParams.get("days")) || 30));
+    const since = new Date(Date.now() - days * 86400000).toISOString().slice(0, 10);
+    const q = (sql) => env.DB.prepare(sql).bind(since).all().then((r) => r.results);
+    const [byDay, pages, refs, searches, noResults, listings, demand] = await Promise.all([
+      q("SELECT day, SUM(n) AS views FROM pageviews WHERE day >= ? GROUP BY day ORDER BY day"),
+      q("SELECT path, SUM(n) AS views FROM pageviews WHERE day >= ? GROUP BY path ORDER BY views DESC LIMIT 25"),
+      q("SELECT ref, SUM(n) AS views FROM pageviews WHERE day >= ? AND ref != '' GROUP BY ref ORDER BY views DESC LIMIT 15"),
+      q("SELECT q, SUM(n) AS times, MIN(results) AS results FROM searches WHERE day >= ? GROUP BY q ORDER BY times DESC LIMIT 25"),
+      q("SELECT q, SUM(n) AS times FROM searches WHERE day >= ? AND results = 0 GROUP BY q ORDER BY times DESC LIMIT 25"),
+      q("SELECT listing_slug AS slug, SUM(kind='view') AS views, SUM(kind='website') AS website, SUM(kind='register') AS register FROM clicks WHERE created_at >= ? GROUP BY listing_slug ORDER BY views DESC LIMIT 25"),
+      q("SELECT town, COUNT(*) AS quizzes, SUM(local_matches = 0) AS no_local FROM demand WHERE created_at >= ? GROUP BY town ORDER BY no_local DESC, quizzes DESC LIMIT 15"),
+    ]);
+    return json({ days, byDay, pages, refs, searches, noResults, listings, demand });
   },
 
   // Claim invites in the owner console (same queue as the emailed review page).

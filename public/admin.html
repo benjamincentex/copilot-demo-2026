@@ -266,6 +266,7 @@ html{scroll-behavior:smooth}
     <p class="status" id="osStatus" role="status" style="margin:8px 0 0"></p></div>
   <div id="tools" hidden>
     <div class="box"><h2>At a glance</h2><div class="stats4" id="stats"></div><div class="drill" id="drill" hidden></div><p class="where" id="emailLine" style="margin:0"></p></div>
+    <div class="box" id="traffic"><h2>Traffic (last 30 days)</h2><p class="where" style="margin:0">Counted privately on your site: page views, where visitors came from and what they searched for. No cookies and nothing about individual people. Bots are left out.</p><div id="trafficBody" class="where">Counting starts with the next visitor.</div></div>
     <div class="box" id="newsletter"><h2>Monthly newsletter</h2><p class="where" style="margin:0">Each month's draft appears here. Preview it, send yourself a test, then approve it to email every subscriber. Each copy has its own unsubscribe link.</p><p class="where" id="nlInfo" style="margin:0"></p><div id="nlList" class="where"></div><span class="status" id="nlStatus" role="status"></span></div>
     <div class="box" id="invites"><h2>Claim invites</h2><p class="where" style="margin:0">Emails inviting groups to claim their free listing. Nothing goes out until you approve it here. Approved invites go out 25 a day, oldest first, from "Berkli at CenTex Homeschool Hub", and replies come to your inbox.</p><p class="where" id="invInfo" style="margin:0"></p><div id="invList" class="where">No invites yet.</div><span class="status" id="invStatus" role="status"></span></div>
     <div class="box" id="addListing"><h2>Add a listing</h2><p class="where" style="margin:0">Goes live in the directory right away, no review needed. Add a manager email to let a group leader update it themselves.</p>
@@ -343,6 +344,22 @@ document.addEventListener("click",async e=>{
   if(s){ if(!confirm(`Send this newsletter to ${s.dataset.n} subscriber${s.dataset.n==="1"?"":"s"} now? This can't be undone.`)) return; s.disabled=true; st.textContent="Sending…"; const x=await api("/api/admin/newsletter/approve",{id:Number(s.dataset.nlsend)}); st.className="status "+(x.ok?"ok":"err"); st.textContent=x.ok?`Approved. ${x.sentNow} of ${x.total} sent so far; the rest go out automatically within minutes.`:x.error; if(!x.ok) s.disabled=false; loadNewsletters(); }
   if(d){ d.disabled=true; await api("/api/admin/newsletter/delete",{id:Number(d.dataset.nldel)}); loadNewsletters(); }
 });
+async function loadTraffic(){
+  const r=await api("/api/admin/traffic?days=30"); if(!r.ok) return;
+  const total=r.byDay.reduce((a,d)=>a+d.views,0); if(!total&&!r.searches.length&&!r.demand.length){ return; }
+  const max=Math.max(1,...r.byDay.map(d=>d.views));
+  const bars=r.byDay.map(d=>`<span title="${esc(d.day)}: ${d.views}" style="display:inline-block;width:8px;margin-right:2px;background:var(--oak);height:${Math.max(2,Math.round(d.views/max*48))}px;vertical-align:bottom;border-radius:2px"></span>`).join("");
+  const kind=h=>/google\./.test(h)?"Google":/bing\.|msn\./.test(h)?"Bing":/duckduckgo/.test(h)?"DuckDuckGo":/chatgpt|openai/.test(h)?"ChatGPT":/perplexity/.test(h)?"Perplexity":/claude\.ai/.test(h)?"Claude":/copilot|microsoft/.test(h)?"Copilot":/gemini/.test(h)?"Gemini":/facebook|fb\.|instagram/.test(h)?"Facebook/Instagram":h;
+  const refs={}; r.refs.forEach(x=>{const k=kind(x.ref); refs[k]=(refs[k]||0)+x.views;});
+  const list=(rows,fmt)=>rows.length?`<ol style="margin:4px 0 0;padding-left:20px">${rows.map(fmt).join("")}</ol>`:`<p style="margin:4px 0 0">None yet.</p>`;
+  $("trafficBody").innerHTML=`<p style="margin:8px 0 4px"><b style="color:var(--ink)">${total}</b> page views</p><div style="height:52px;display:flex;align-items:flex-end">${bars}</div>
+  <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:14px;margin-top:10px">
+  <div><b style="color:var(--ink)">Top pages</b>${list(r.pages.slice(0,10),x=>`<li>${esc(x.path)} · ${x.views}</li>`)}</div>
+  <div><b style="color:var(--ink)">Where visitors came from</b>${list(Object.entries(refs).sort((a,b)=>b[1]-a[1]).slice(0,10),([k,v])=>`<li>${esc(k)} · ${v}</li>`)}</div>
+  <div><b style="color:var(--ink)">Top searches on your site</b>${list(r.searches.slice(0,10),x=>`<li>${esc(x.q)} · ${x.times}${x.results===0?" <span style=\"color:#8A2E1F\">(no results)</span>":""}</li>`)}</div>
+  <div><b style="color:var(--ink)">Towns where the quiz found nothing local</b>${list(r.demand.filter(x=>x.no_local>0).slice(0,8),x=>`<li>${esc(x.town||"(no town)")} · ${x.no_local} of ${x.quizzes} quizzes</li>`)}</div>
+  </div>`;
+}
 async function loadInvites(){
   const r=await api("/api/admin/invites"); if(!r.ok) return;
   const xs=r.invites, by=k=>xs.filter(x=>x.status===k);
@@ -531,7 +548,7 @@ const SIGNIN_LINK=(()=>{ const m=(location.hash||"").match(/^#signin=(\d{6})&e=(
     addEventListener("appinstalled",()=>{ row.hidden=true; });
   } }
 async function load(){
-  loadNewsletters(); loadInvites(); loadRequests(); loadFlags(); loadActivity(); loadReferrals(); loadNewsAdmin();
+  loadNewsletters(); loadInvites(); loadTraffic(); loadRequests(); loadFlags(); loadActivity(); loadReferrals(); loadNewsAdmin();
   const me=await api("/api/admin/me");
   if(!(me.ok&&me.admin)){$("denied").hidden=false;
     $("ownerSign").onsubmit=async e=>{e.preventDefault(); const st=$("osStatus"); st.textContent="Sending…"; const r=await api("/api/auth/request-code",{email:$("os-email").value.trim(),path:location.pathname}); st.textContent=r.ok?"Check your inbox for the code.":r.error; if(r.ok){$("ownerCode").hidden=false;$("os-code").focus();}};

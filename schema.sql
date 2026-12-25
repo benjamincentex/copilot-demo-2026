@@ -73,3 +73,6 @@ ALTER TABLE claims ADD COLUMN verify TEXT;
 ALTER TABLE submissions ADD COLUMN dupes TEXT;
 ALTER TABLE submissions ADD COLUMN review_token TEXT;
 CREATE TABLE IF NOT EXISTS claim_invites (id INTEGER PRIMARY KEY AUTOINCREMENT, wave TEXT, slug TEXT, listing TEXT, to_email TEXT NOT NULL, subject TEXT NOT NULL, body TEXT NOT NULL, token TEXT NOT NULL, status TEXT DEFAULT 'draft', notified_at TEXT, sent_at TEXT, created_at TEXT DEFAULT (datetime('now')));
+-- Private traffic counts: daily totals per page and referring site, and what people search for (no cookies, no IPs, nothing per person)
+CREATE TABLE IF NOT EXISTS pageviews (day TEXT NOT NULL, path TEXT NOT NULL, ref TEXT NOT NULL DEFAULT '', n INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (day, path, ref));
+CREATE TABLE IF NOT EXISTS searches (day TEXT NOT NULL, q TEXT NOT NULL, results INTEGER, n INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (day, q));

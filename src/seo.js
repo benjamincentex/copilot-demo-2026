@@ -183,7 +183,7 @@ footer{margin:48px 0 30px;padding-top:18px;border-top:1px solid var(--line)}
 <header><a class="brand" href="/">CenTex Homeschool Hub</a><nav><a href="/directory">Directory</a><a href="/activities">Activities</a><a href="/calendar">Calendar</a><a href="/resources">Getting started</a></nav></header>
 <main>${body}</main>
 <footer>${townLinksHtml()}<p class="where">CenTex Homeschool Hub is a free directory for Central Texas homeschool families. Listings marked unclaimed come from public sources. <a href="/leaders.html">Lead a group? Claim or add your listing.</a></p></footer>
-</div></body></html>`;
+</div><script>try{navigator.sendBeacon("/api/hit",new Blob([JSON.stringify({path:location.pathname,ref:document.referrer})],{type:"text/plain"}))}catch(e){}</script></body></html>`;
 }
 function sections(xs) {
   return TYPE_ORDER.map((t) => { const g = xs.filter((x) => x.type === t); return g.length ? `<h2>${esc(g.length > 1 ? TYPE_PLURAL[t] : TYPE_LABEL[t])} (${g.length})</h2><div class="grid">${g.map(listingHtml).join("")}</div>` : ""; }).join("");

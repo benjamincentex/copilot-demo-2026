@@ -1123,8 +1123,12 @@ function placeAcct(scroll){
   const host=curView==="directory"?$("acctSlotDir"):document.querySelector(`#${curView} > .intro`);
   if(host){ curView==="directory"?host.appendChild(blk):host.after(blk); if(scroll) blk.scrollIntoView({behavior:"smooth",block:"center"}); }
 }
+// Private traffic counter: page and referring site only (no cookies, nothing about the person).
+function hit(data){ try{ const b=JSON.stringify(data); if(!(navigator.sendBeacon&&navigator.sendBeacon("/api/hit",new Blob([b],{type:"text/plain"})))) fetch("/api/hit",{method:"POST",body:b,keepalive:true}); }catch{} }
+let hitRef=document.referrer, lastHit="";
 function showView(noScroll){
   curView=viewOf(location.pathname);
+  if(location.pathname!==lastHit){ lastHit=location.pathname; hit({path:location.pathname,ref:hitRef}); hitRef=""; }
   if(curView==="directory"){ const sec=location.pathname.replace(/\/+$/,"")==="/activities"?"activity":/[?&]show=all/.test(location.search)?"all":"learn"; if(state.section!==sec){ state.section=sec; render(); } }
   document.querySelectorAll("[data-view]").forEach(el=>{ el.hidden=!el.dataset.view.split(" ").includes(curView); });
   document.querySelectorAll("nav.links a").forEach(a=>{ if(viewOf(new URL(a.href).pathname)===curView&&curView!=="home") a.setAttribute("aria-current","page"); else a.removeAttribute("aria-current"); });
@@ -1384,7 +1388,7 @@ $("townChips").innerHTML=TOWNS.map(t=>`<button class="chip" type="button" data-t
 // Towns: pick one or more; "All" clears the selection.
 const toggleTown=(list,t)=>t==="All"?[]:list.includes(t)?list.filter(x=>x!==t):list.concat(t);
 $("townChips").addEventListener("click",e=>{const b=e.target.closest(".chip");if(!b)return;state.towns=toggleTown(state.towns,b.dataset.town);render();});
-$("q").addEventListener("input",e=>{state.q=e.target.value.trim();render();});
+let qTimer; $("q").addEventListener("input",e=>{state.q=e.target.value.trim();render(); clearTimeout(qTimer); const q=state.q; if(q.length>=3) qTimer=setTimeout(()=>hit({kind:"search",q,results:L.filter(x=>!x.test&&qScore(x,q)>=0).length}),1500);});
 $("contactToggle").onclick=()=>{const f=$("contactForm"); f.hidden=!f.hidden; $("contactToggle").setAttribute("aria-expanded",!f.hidden); if(!f.hidden) $("ct-email").focus();};
 $("contactForm").addEventListener("submit",async e=>{
   e.preventDefault(); const st=$("ctStatus"), email=$("ct-email").value.trim(), message=$("ct-msg").value.trim();
