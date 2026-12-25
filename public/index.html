@@ -384,6 +384,21 @@ body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset
 .statlink:hover,.statlink:focus-visible{background:var(--sun-soft)}
 .statlink:hover span{color:var(--oak)}
 .homeweek{max-width:1100px;margin:22px auto 8px;padding:0 16px}
+.hwkeys{display:flex;flex-direction:column;gap:6px;margin-bottom:10px}
+.hwkey{display:flex;gap:6px 12px;align-items:center;flex-wrap:wrap;background:var(--sun-soft);border:1px solid var(--line);border-left:4px solid var(--sun);border-radius:10px;padding:9px 12px;font-size:15px;color:var(--ink);text-decoration:none}
+.hwkey .lbl{font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+.hwkey b{font-weight:700}
+.hwkey .cd{margin-left:auto;font-weight:700;color:var(--sun);white-space:nowrap}
+.hwlist{display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:10px}
+.hwcard{display:flex;gap:12px;align-items:flex-start;background:var(--surface);border:1px solid var(--line);border-left:4px solid var(--oak);border-radius:12px;padding:12px;text-align:left;font:inherit;color:inherit;cursor:pointer;width:100%}
+.hwcard:hover,.hwcard:focus-visible{border-color:var(--oak)}
+.hwdate{flex:none;width:54px;text-align:center;background:var(--oak-soft);border-radius:10px;padding:6px 0}
+.hwdate span{display:block;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:var(--muted)}
+.hwdate b{display:block;font-family:var(--display);font-size:22px;font-weight:400;line-height:1.15;color:var(--ink)}
+.hwbody{display:flex;flex-direction:column;gap:3px;min-width:0}
+.hwbody .hwtitle{font-weight:600;line-height:1.3;overflow-wrap:anywhere}
+.hwbody small{color:var(--muted);font-size:13px;line-height:1.35}
+.hwbody .hwwhen{font-size:12px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--oak)}
 .hwhead{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 14px;margin-bottom:10px}
 .hwhead h2{font-size:clamp(20px,2.4vw,26px);margin:0}
 .hwhead .hwall{margin-left:auto;font-weight:600;font-size:14px;color:var(--oak)}
@@ -621,8 +636,8 @@ html{scroll-behavior:smooth}
   <a class="qsub" href="#newsletter">Get a quote like this every Monday →</a>
 </figure>
 <section class="homeweek" data-view="home" aria-labelledby="hwTitle">
-  <div class="hwhead"><h2 id="hwTitle">The week ahead in Central Texas</h2><span class="meta" id="hwRange"></span><a href="/calendar" class="hwall">Full calendar →</a></div>
-  <div class="hwgrid" id="homeWeek"><div class="emptynote">Loading this week's events…</div></div>
+  <div class="hwhead"><h2 id="hwTitle">Coming up for homeschool families</h2><span class="meta" id="hwRange">Next 30 days</span><a href="/calendar" class="hwall">Full calendar →</a></div>
+  <div id="homeWeek"><div class="emptynote">Loading what's coming up…</div></div>
 </section>
   <section id="fit" data-view="home" style="padding-block:24px 8px">
     <div class="intro">
@@ -1795,28 +1810,31 @@ let calRz; addEventListener("resize",()=>{clearTimeout(calRz); calRz=setTimeout(
 $("calPrev").onclick=()=>{calMonth=new Date(calMonth.getFullYear(),calMonth.getMonth()-1,1);calDay=null;renderCalendar();};
 $("calNext").onclick=()=>{calMonth=new Date(calMonth.getFullYear(),calMonth.getMonth()+1,1);calDay=null;renderCalendar();};
 $("calGrid").addEventListener("click",e=>{const b=e.target.closest("[data-day]"); if(!b) return; calDay=calDay===b.dataset.day?null:b.dataset.day; renderCalendar(); renderWeekly(); const ag=document.querySelector(".agenda"); if(ag){ const r=ag.getBoundingClientRect(); if(r.top>innerHeight-80||r.top<0) ag.scrollIntoView({behavior:"smooth",block:"start"}); }});
-// Home page: rolling 7-day snapshot (today + the next 6 days) of dated events, plus how many weekly classes run each day.
-const HWCAT={openhouse:"Open house",deadline:"Deadline",public:"Homeschool event",activity:"Activity",other:"Event"};
+// Home page: what's coming up for every homeschool family. Public events and activities open to all in the next
+// 30 days (single schools' open houses and deadlines stay on the full calendar), plus statewide key dates up to ~10 weeks out.
+const HWCAT={openhouse:"Open house",deadline:"Deadline",public:"Homeschool event",activity:"Activity",key:"Key date",other:"Event"};
 function renderHomeWeek(failed){
   const box=$("homeWeek"); if(!box) return;
-  if(failed){ box.innerHTML=`<div class="emptynote">This week's events couldn't load. <a href="/calendar">Open the calendar</a>.</div>`; return; }
-  const now=new Date(), todayKey=ymd(now), mon=new Date(now.getFullYear(),now.getMonth(),now.getDate());
-  const days=[...Array(7)].map((_,i)=>{const d=new Date(mon); d.setDate(mon.getDate()+i); return d;});
-  const f=d=>d.toLocaleDateString("en-US",{month:"short",day:"numeric"});
-  $("hwRange").textContent=`${f(days[0])} – ${f(days[6])}`;
-  const WK=L.filter(x=>!x.test&&x.type==="activity"&&(x.daytime||x.homeschool)&&x.days&&x.days.length);
-  box.innerHTML=days.map((d,i)=>{
-    const key=ymd(d), evs=EVENTS.filter(ev=>ev.event_date===key).sort((a,b)=>(startMin(a.event_time)??9999)-(startMin(b.event_time)??9999));
-    const wks=weeklyOn(d,WK), wk=wks.length, max=3;
-    // Compact: short time + title + town on the card; full details in the hover tooltip and the calendar.
-    const shortT=t=>{ const m=startMin(t); if(m==null) return ""; const h=Math.floor(m/60), mi=m%60; return (h%12||12)+(mi?":"+String(mi).padStart(2,"0"):"")+(h<12?"a":"p"); };
-    const tip=ev=>[HWCAT[ev.category],ev.title,ev.event_time,[ev.place,ev.town].filter(Boolean).join(", "),ev.host&&ev.host!==ev.title?"Hosted by "+ev.host:""].filter(Boolean).join("\n");
-    const items=evs.slice(0,max).map(ev=>`<i class="k-${kindOf(ev)}" title="${esc(tip(ev))}"><b>${shortT(ev.event_time)?`<span class="hwt">${shortT(ev.event_time)}</span> `:""}${esc(ev.title)}</b>${ev.town?`<small>${esc(ev.town)}</small>`:""}</i>`).join("");
-    const wkLine=wk?`<span class="hwwk" title="${esc(wks.map(x=>x.n+" ("+wkTown(x,d)+")").join("\n"))}"><em>Weekly</em> ${esc(wks.slice(0,2).map(x=>x.n).join(", "))}${wk>2?` +${wk-2}`:""}</span>`:"";
-    const more=(evs.length>max?`+${evs.length-max} more event${evs.length-max>1?"s":""}`:"");
-    return `<button type="button" class="hwday${key===todayKey?" today":""}${key<todayKey?" past":""}" data-hwday="${key}" aria-label="${d.toDateString()}: ${evs.length} event${evs.length===1?"":"s"}${wk?", "+wk+" weekly classes":""}. Open in calendar">
-      <span class="hwd">${i===0?"Today":i===1?"Tomorrow":DOWK[d.getDay()]}<b>${d.getDate()}</b></span>${items||(wk?"":`<span class="hwnone">No events yet</span>`)}${more?`<span class="hwmore">${more}</span>`:""}${wkLine}</button>`;
-  }).join("");
+  if(failed){ box.innerHTML=`<div class="emptynote">Events couldn't load. <a href="/calendar">Open the calendar</a>.</div>`; return; }
+  const now=new Date(), t0=new Date(now.getFullYear(),now.getMonth(),now.getDate()), k0=ymd(t0);
+  const plus=n=>{const d=new Date(t0); d.setDate(d.getDate()+n); return d;}, k30=ymd(plus(30)), k75=ymd(plus(75));
+  const f=d=>d.toLocaleDateString("en-US",{month:"short",day:"numeric"}), dOf=k=>{const [y,m,d]=k.split("-").map(Number); return new Date(y,m-1,d);};
+  const daysTo=k=>Math.round((dOf(k)-t0)/86400000);
+  const when=k=>{const n=daysTo(k); return n===0?"Today":n===1?"Tomorrow":n<7?DOWK[dOf(k).getDay()]:`In ${n} days`;};
+  $("hwRange").textContent=`${f(t0)} – ${f(plus(30))}`;
+  const byTime=(a,b)=>a.event_date.localeCompare(b.event_date)||((startMin(a.event_time)??9999)-(startMin(b.event_time)??9999));
+  const keys=EVENTS.filter(ev=>ev.category==="key"&&ev.event_date>=k0&&ev.event_date<=k75).sort(byTime).slice(0,3);
+  // Same event on several days (a camp week, a program run twice) becomes one card.
+  const groups=[]; const seen={};
+  for(const ev of EVENTS.filter(ev=>(ev.category==="public"||ev.category==="activity")&&ev.event_date>=k0&&ev.event_date<=k30).sort(byTime)){
+    const g=(ev.title+"|"+(ev.host||"")).toLowerCase(); if(seen[g]){ if(!seen[g].more.includes(ev.event_date)&&ev.event_date!==seen[g].ev.event_date) seen[g].more.push(ev.event_date); continue; }
+    seen[g]={ev,more:[]}; groups.push(seen[g]); }
+  const keyHtml=keys.length?`<div class="hwkeys">${keys.map(ev=>{const n=daysTo(ev.event_date); return `<a class="hwkey" href="${esc(ev.link||"/calendar")}"${ev.link?' target="_blank" rel="noopener"':""}><span class="lbl">Key date</span><b>${esc(ev.title)}</b><span>${esc(DOWK[dOf(ev.event_date).getDay()]+", "+f(dOf(ev.event_date)))}</span><span class="cd">${n===0?"Today":n===1?"Tomorrow":n+" days"}</span></a>`;}).join("")}</div>`:"";
+  const cards=groups.slice(0,6).map(({ev,more})=>{const d=dOf(ev.event_date), where=[ev.place&&ev.place!==ev.town?ev.place:"",ev.town].filter(Boolean).join(", ");
+    return `<button type="button" class="hwcard" data-hwday="${ev.event_date}" aria-label="${esc(ev.title)}, ${d.toDateString()}. Open in calendar">
+      <span class="hwdate"><span>${d.toLocaleDateString("en-US",{month:"short"})}</span><b>${d.getDate()}</b></span>
+      <span class="hwbody"><span class="hwwhen">${esc(when(ev.event_date))}${ev.event_time?" · "+esc(ev.event_time):""}</span><span class="hwtitle">${esc(ev.title)}</span>${where?`<small>${esc(where)}${ev.host&&!where.includes(ev.host)&&ev.host!==ev.title?" · "+esc(ev.host):""}</small>`:""}${more.length?`<small>Also ${esc(more.slice(0,3).map(k=>f(dOf(k))).join(", "))}${more.length>3?" and more":""}</small>`:""}</span></button>`;}).join("");
+  box.innerHTML=keyHtml+(cards?`<div class="hwlist">${cards}</div>`+(groups.length>6?`<p class="where" style="margin:10px 0 0"><a href="/calendar">${groups.length-6} more in the next 30 days →</a></p>`:""):`<div class="emptynote">Nothing special on the calendar for the next 30 days yet. <a href="/calendar">See weekly classes and open houses</a>, or <a href="/calendar">add a public event</a>.</div>`);
 }
 document.addEventListener("click",e=>{const b=e.target.closest("[data-hwday]"); if(!b) return;
   const k=b.dataset.hwday, [y,m]=k.split("-").map(Number); calFilter="all"; calTowns=[]; calMonth=new Date(y,m-1,1); calDay=k;

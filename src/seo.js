@@ -137,6 +137,10 @@ export async function appPageExtras(env, path, faqHtml) {
     const seenT = new Set(all0.flatMap((x) => [x.town, ...(x.also || [])]));
     out.fill.statTowns = String(TOWNS.filter(([, t]) => seenT.has(t)).length);
   } catch {}
+  if (path === "/") {
+    const ev = (await upcomingEvents(env, 30)).filter((e) => e.category === "public" || e.category === "activity").slice(0, 6);
+    if (ev.length) { out.fill.homeWeek = `<div class="hwlist">${ev.map(eventHtml).join("")}</div>`; out.ld.push(...ev.map(eventLd)); }
+  }
   if (path === "/" || path === "/directory" || path === "/activities") {
     const all = await directoryListings(env);
     const xs = all.filter((x) => (path === "/activities" ? x.type === "activity" : x.type !== "activity")).sort((a, b) => a.n.localeCompare(b.n));
