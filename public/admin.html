@@ -266,6 +266,7 @@ html{scroll-behavior:smooth}
     <p class="status" id="osStatus" role="status" style="margin:8px 0 0"></p></div>
   <div id="tools" hidden>
     <div class="box"><h2>At a glance</h2><div class="stats4" id="stats"></div><div class="drill" id="drill" hidden></div><p class="where" id="emailLine" style="margin:0"></p></div>
+    <div class="box" id="social"><h2>Facebook posts</h2><p class="where" style="margin:0" id="socialInfo">Proposed posts for the CenTex Homeschool Hub Facebook page, one a day. Edit anything, then approve or skip.</p><div id="socialList" class="where">No posts proposed yet.</div><span class="status" id="socialStatus" role="status"></span></div>
     <div class="box" id="traffic"><h2>Traffic (last 30 days)</h2><p class="where" style="margin:0">Counted privately on your site: page views, where visitors came from and what they searched for. No cookies and nothing about individual people. Bots are left out.</p><div id="trafficBody" class="where">Counting starts with the next visitor.</div></div>
     <div class="box" id="newsletter"><h2>Monthly newsletter</h2><p class="where" style="margin:0">Each month's draft appears here. Preview it, send yourself a test, then approve it to email every subscriber. Each copy has its own unsubscribe link.</p><p class="where" id="nlInfo" style="margin:0"></p><div id="nlList" class="where"></div><span class="status" id="nlStatus" role="status"></span></div>
     <div class="box" id="invites"><h2>Claim invites</h2><p class="where" style="margin:0">Emails inviting groups to claim their free listing. Nothing goes out until you approve it here. Approved invites go out 25 a day, oldest first, from "Berkli at CenTex Homeschool Hub", and replies come to your inbox.</p><p class="where" id="invInfo" style="margin:0"></p><div id="invList" class="where">No invites yet.</div><span class="status" id="invStatus" role="status"></span></div>
@@ -343,6 +344,25 @@ document.addEventListener("click",async e=>{
   if(t){ t.disabled=true; st.textContent="Sending test…"; const x=await api("/api/admin/newsletter/test",{id:Number(t.dataset.nltest)}); t.disabled=false; st.className="status "+(x.ok?"ok":"err"); st.textContent=x.ok?`Test sent to ${x.to}.`:x.error; }
   if(s){ if(!confirm(`Send this newsletter to ${s.dataset.n} subscriber${s.dataset.n==="1"?"":"s"} now? This can't be undone.`)) return; s.disabled=true; st.textContent="Sending…"; const x=await api("/api/admin/newsletter/approve",{id:Number(s.dataset.nlsend)}); st.className="status "+(x.ok?"ok":"err"); st.textContent=x.ok?`Approved. ${x.sentNow} of ${x.total} sent so far; the rest go out automatically within minutes.`:x.error; if(!x.ok) s.disabled=false; loadNewsletters(); }
   if(d){ d.disabled=true; await api("/api/admin/newsletter/delete",{id:Number(d.dataset.nldel)}); loadNewsletters(); }
+});
+async function loadSocial(){
+  const r=await api("/api/admin/social"); if(!r.ok) return;
+  $("socialInfo").innerHTML=r.autoPost?"Proposed posts for your Facebook page, one a day. Approved posts go out automatically around 9 a.m. Central on their date.":"Proposed posts for your Facebook page, one a day. Edit anything, then approve or skip. Until your Page is connected, tap <b>Copy</b> on an approved post, paste it into Facebook, then tap <b>Mark posted</b>.";
+  if(!r.posts.length){ $("socialList").textContent="No posts proposed yet."; return; }
+  const lab={draft:"Waiting for your approval",approved:r.autoPost?"Approved, posts automatically":"Approved, ready to copy",posting:"Posting…",posted:"Posted",failed:"Didn't post"};
+  const day=d=>d?new Date(d+"T12:00:00").toLocaleDateString("en-US",{weekday:"short",month:"short",day:"numeric"}):"";
+  $("socialList").innerHTML=r.posts.map(p=>{const edit=["draft","approved","failed"].includes(p.status);
+    return `<div class="rev" data-sp="${p.id}" style="display:block"><div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><b style="color:var(--ink)">${esc(day(p.post_on))}</b><span>${esc(p.kind||"")} · ${esc(lab[p.status]||p.status)}${p.error?` · ${esc(p.error)}`:""}</span></div>
+    ${edit?`<textarea data-sptext rows="5" style="width:100%;font:inherit;font-size:14px;margin-top:6px;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink)">${esc(p.text)}</textarea>`:`<pre style="white-space:pre-wrap;font:inherit;font-size:14px;margin:6px 0 0">${esc(p.text)}</pre>`}
+    ${p.link?`<p style="margin:4px 0 0;font-size:13px">Link: <a href="${esc(p.link)}" target="_blank" rel="noopener">${esc(p.link)}</a></p>`:""}
+    ${edit?`<div class="row" style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">${p.status!=="approved"?`<button class="btn sm" type="button" data-spa="approve" style="margin-top:0">Approve</button>`:`<button class="btn ghost sm" type="button" data-spa="unapprove" style="margin-top:0">Back to draft</button>`}<button class="btn ghost sm" type="button" data-spa="save" style="margin-top:0">Save edits</button><input type="date" data-spdate value="${esc(p.post_on||"")}" style="font:inherit;font-size:14px;padding:5px 8px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink)">${!r.autoPost?`<button class="btn ghost sm" type="button" data-spa="copy" style="margin-top:0">Copy</button><button class="btn ghost sm" type="button" data-spa="posted" style="margin-top:0">Mark posted</button>`:""}<button class="linkbtn" type="button" data-spa="discard">Skip</button></div>`:""}</div>`;}).join("");
+}
+document.addEventListener("click",async e=>{
+  const b=e.target.closest("[data-spa]"); if(!b) return; const card=b.closest("[data-sp]"), id=Number(card.dataset.sp), act=b.dataset.spa, st=$("socialStatus");
+  const text=(card.querySelector("[data-sptext]")||{}).value||"", post_on=(card.querySelector("[data-spdate]")||{}).value||"";
+  if(act==="copy"){ const link=(card.querySelector("a")||{}).href||""; try{ await navigator.clipboard.writeText(text+(link&&!text.includes(link)?"\n\n"+link:"")); st.className="status ok"; st.textContent="Copied. Paste it into a new post on your Facebook page."; }catch{ st.className="status err"; st.textContent="Couldn't copy. Select the text and copy it by hand."; } return; }
+  b.disabled=true; const x=await api("/api/admin/social",{id,action:act,text,post_on}); b.disabled=false;
+  st.className="status "+(x.ok?"ok":"err"); st.textContent=x.ok?({approve:"Approved.",save:"Saved.",discard:"Skipped.",posted:"Marked as posted.",unapprove:"Moved back to draft."})[act]:x.error; loadSocial();
 });
 async function loadTraffic(){
   const r=await api("/api/admin/traffic?days=30"); if(!r.ok) return;
@@ -548,7 +568,7 @@ const SIGNIN_LINK=(()=>{ const m=(location.hash||"").match(/^#signin=(\d{6})&e=(
     addEventListener("appinstalled",()=>{ row.hidden=true; });
   } }
 async function load(){
-  loadNewsletters(); loadInvites(); loadTraffic(); loadRequests(); loadFlags(); loadActivity(); loadReferrals(); loadNewsAdmin();
+  loadNewsletters(); loadInvites(); loadSocial(); loadTraffic(); loadRequests(); loadFlags(); loadActivity(); loadReferrals(); loadNewsAdmin();
   const me=await api("/api/admin/me");
   if(!(me.ok&&me.admin)){$("denied").hidden=false;
     $("ownerSign").onsubmit=async e=>{e.preventDefault(); const st=$("osStatus"); st.textContent="Sending…"; const r=await api("/api/auth/request-code",{email:$("os-email").value.trim(),path:location.pathname}); st.textContent=r.ok?"Check your inbox for the code.":r.error; if(r.ok){$("ownerCode").hidden=false;$("os-code").focus();}};

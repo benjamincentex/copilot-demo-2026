@@ -389,6 +389,36 @@ function blockMsg(mod) {
 }
 
 // Sends approved ("queued") claim invites, oldest first, up to the daily limit (counted over the last 24 hours).
+// ---- Facebook page posts ----
+// Approved posts go out one per day from 9 a.m. Central on their date, but only when FB_PAGE_ID and the
+// FB_PAGE_TOKEN secret are set. Until then the owner copies approved posts to Facebook from the owner console.
+const fbReady = (env) => !!(env.FB_PAGE_ID && env.FB_PAGE_TOKEN);
+async function postApprovedSocial(env) {
+  if (!fbReady(env)) return 0;
+  const ct = new Date(new Date().toLocaleString("en-US", { timeZone: "America/Chicago" }));
+  if (ct.getHours() < 9) return 0;
+  const today = `${ct.getFullYear()}-${String(ct.getMonth() + 1).padStart(2, "0")}-${String(ct.getDate()).padStart(2, "0")}`;
+  const done = await env.DB.prepare("SELECT 1 FROM social_posts WHERE status IN ('posted','posting') AND substr(posted_at,1,10) = ?").bind(new Date().toISOString().slice(0, 10)).first();
+  if (done) return 0;
+  const p = await env.DB.prepare("SELECT * FROM social_posts WHERE status='approved' AND post_on <= ? ORDER BY post_on, id LIMIT 1").bind(today).first();
+  if (!p) return 0;
+  const lock = await env.DB.prepare("UPDATE social_posts SET status='posting', posted_at=datetime('now') WHERE id=? AND status='approved'").bind(p.id).run();
+  if (!lock.meta.changes) return 0;
+  try {
+    const form = new URLSearchParams({ message: p.text, access_token: env.FB_PAGE_TOKEN });
+    if (p.link) form.set("link", p.link);
+    const r = await fetch(`https://graph.facebook.com/v21.0/${env.FB_PAGE_ID}/feed`, { method: "POST", body: form });
+    const out = await r.json().catch(() => ({}));
+    if (!r.ok || !out.id) throw new Error((out.error && out.error.message) || `HTTP ${r.status}`);
+    await env.DB.prepare("UPDATE social_posts SET status='posted', fb_id=?, posted_at=datetime('now') WHERE id=?").bind(out.id, p.id).run();
+    return 1;
+  } catch (e) {
+    await env.DB.prepare("UPDATE social_posts SET status='failed', error=? WHERE id=?").bind(String(e.message || e).slice(0, 300), p.id).run();
+    await notifyOwner(env, "A Facebook post didn't go out", `Facebook refused today's post: ${String(e.message || e).slice(0, 300)}\n\nIt's marked "Didn't post" in the owner console. You can post it by hand or reconnect the Page.`);
+    return 0;
+  }
+}
+
 // Sends a small batch per call (Cloudflare limits how many database and email calls one run can make).
 async function sendQueuedInvites(env, batch = 8) {
   const perDay = Math.max(1, Number(env.INVITES_PER_DAY) || 25);
@@ -1127,6 +1157,25 @@ const routes = {
     await env.DB.prepare("UPDATE newsletters SET status='sending', approved_at=datetime('now'), total=? WHERE id=?").bind(t.n, id).run();
     const sent = await processNewsletters(env, NL_BATCH);
     return json({ ok: true, total: t.n, sentNow: sent });
+  },
+
+  // Facebook post queue in the owner console.
+  "GET /api/admin/social": async (req, env) => {
+    const { results } = await env.DB.prepare("SELECT * FROM social_posts WHERE status != 'discarded' AND (status != 'posted' OR posted_at > datetime('now','-14 days')) ORDER BY post_on, id LIMIT 60").all();
+    return json({ posts: results, autoPost: fbReady(env) });
+  },
+  "POST /api/admin/social": async (req, env) => {
+    const b = await body(req) || {}; const id = Number(b.id) || 0;
+    if (!id) return bad("Missing post.");
+    if (b.action === "save" || b.action === "approve") {
+      const text = clip(b.text, 2000), on = /^\d{4}-\d{2}-\d{2}$/.test(b.post_on || "") ? b.post_on : null;
+      if (!text) return bad("The post is empty.");
+      await env.DB.prepare(`UPDATE social_posts SET text=?, post_on=COALESCE(?, post_on)${b.action === "approve" ? ", status='approved', error=NULL" : ""} WHERE id=? AND status IN ('draft','approved','failed')`).bind(text, on, id).run();
+    } else if (b.action === "discard") await env.DB.prepare("UPDATE social_posts SET status='discarded' WHERE id=? AND status IN ('draft','approved','failed')").bind(id).run();
+    else if (b.action === "unapprove") await env.DB.prepare("UPDATE social_posts SET status='draft' WHERE id=? AND status='approved'").bind(id).run();
+    else if (b.action === "posted") await env.DB.prepare("UPDATE social_posts SET status='posted', posted_at=datetime('now') WHERE id=? AND status IN ('draft','approved','failed')").bind(id).run();
+    else return bad("Unknown action.");
+    return json({ ok: true });
   },
 
   // Traffic report for the owner console and the weekly upkeep task.
@@ -2097,7 +2146,8 @@ export default {
   async scheduled(event, env, ctx) {
     if (event.cron === "*/10 * * * *") { ctx.waitUntil(snapshotSites(env)); }
     // Claim invites run on their own schedule: review digest plus a small batch of approved invites (25 a day max).
-    if (event.cron === "5-55/10 * * * *") { ctx.waitUntil(claimInviteDigest(env).catch((e) => console.error("invite digest failed", e && e.message)).then(() => sendQueuedInvites(env, 8)).catch((e) => console.error("invite queue failed", e && e.message))); return; }
+    if (event.cron === "5-55/10 * * * *") { ctx.waitUntil(claimInviteDigest(env).catch((e) => console.error("invite digest failed", e && e.message)).then(() => sendQueuedInvites(env, 8)).catch((e) => console.error("invite queue failed", e && e.message)));
+      ctx.waitUntil(postApprovedSocial(env).catch((e) => console.error("social post failed", e && e.message))); return; }
     if (event.cron === "0 13 * * *") { ctx.waitUntil(dailyDigest(env)); ctx.waitUntil(monthlyReports(env)); ctx.waitUntil(sendEventReminders(env)); ctx.waitUntil(availReminders(env)); ctx.waitUntil(sendWeeklyQuote(env)); }
     ctx.waitUntil(processNewsletters(env, 200));
   },

@@ -76,3 +76,5 @@ CREATE TABLE IF NOT EXISTS claim_invites (id INTEGER PRIMARY KEY AUTOINCREMENT, 
 -- Private traffic counts: daily totals per page and referring site, and what people search for (no cookies, no IPs, nothing per person)
 CREATE TABLE IF NOT EXISTS pageviews (day TEXT NOT NULL, path TEXT NOT NULL, ref TEXT NOT NULL DEFAULT '', n INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (day, path, ref));
 CREATE TABLE IF NOT EXISTS searches (day TEXT NOT NULL, q TEXT NOT NULL, results INTEGER, n INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (day, q));
+-- Facebook page posts: proposed as drafts, approved by the owner, then posted (by hand, or automatically once a Page token is set)
+CREATE TABLE IF NOT EXISTS social_posts (id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT, text TEXT NOT NULL, link TEXT, post_on TEXT, status TEXT DEFAULT 'draft', fb_id TEXT, error TEXT, created_at TEXT DEFAULT (datetime('now')), posted_at TEXT);
