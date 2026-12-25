@@ -389,7 +389,9 @@ body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset
 .hwkey .lbl{font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
 .hwkey b{font-weight:700}
 .hwkey .cd{margin-left:auto;font-weight:700;color:var(--sun);white-space:nowrap}
-.hwlist{display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:10px}
+.hwlist{display:grid;grid-template-columns:repeat(var(--cols,3),minmax(0,1fr));gap:10px}
+@media (max-width:900px){.hwlist{grid-template-columns:repeat(min(var(--cols,3),2),minmax(0,1fr))}.hwlist .hwcard:nth-child(n+5){display:none}}
+@media (max-width:600px){.hwlist{grid-template-columns:none;grid-auto-flow:column;grid-auto-columns:84%;overflow-x:auto;scroll-snap-type:x mandatory;padding-bottom:6px;-webkit-overflow-scrolling:touch}.hwlist .hwcard{scroll-snap-align:start}.hwlist .hwcard:nth-child(n+5){display:flex}}
 .hwcard{display:flex;gap:12px;align-items:flex-start;background:var(--surface);border:1px solid var(--line);border-left:4px solid var(--oak);border-radius:12px;padding:12px;text-align:left;font:inherit;color:inherit;cursor:pointer;width:100%}
 .hwcard:hover,.hwcard:focus-visible{border-color:var(--oak)}
 .hwdate{flex:none;width:54px;text-align:center;background:var(--oak-soft);border-radius:10px;padding:6px 0}
@@ -636,7 +638,7 @@ html{scroll-behavior:smooth}
   <a class="qsub" href="#newsletter">Get a quote like this every Monday →</a>
 </figure>
 <section class="homeweek" data-view="home" aria-labelledby="hwTitle">
-  <div class="hwhead"><h2 id="hwTitle">Coming up for homeschool families</h2><span class="meta" id="hwRange">Next 30 days</span><a href="/calendar" class="hwall">Full calendar →</a></div>
+  <div class="hwhead"><h2 id="hwTitle">Coming up for homeschool families</h2><a href="/calendar" class="hwall">Full calendar →</a></div>
   <div id="homeWeek"><div class="emptynote">Loading what's coming up…</div></div>
 </section>
   <section id="fit" data-view="home" style="padding-block:24px 8px">
@@ -1821,7 +1823,6 @@ function renderHomeWeek(failed){
   const f=d=>d.toLocaleDateString("en-US",{month:"short",day:"numeric"}), dOf=k=>{const [y,m,d]=k.split("-").map(Number); return new Date(y,m-1,d);};
   const daysTo=k=>Math.round((dOf(k)-t0)/86400000);
   const when=k=>{const n=daysTo(k); return n===0?"Today":n===1?"Tomorrow":n<7?DOWK[dOf(k).getDay()]:`In ${n} days`;};
-  $("hwRange").textContent=`${f(t0)} – ${f(plus(30))}`;
   const byTime=(a,b)=>a.event_date.localeCompare(b.event_date)||((startMin(a.event_time)??9999)-(startMin(b.event_time)??9999));
   const keys=EVENTS.filter(ev=>ev.category==="key"&&ev.event_date>=k0&&ev.event_date<=k75).sort(byTime).slice(0,3);
   // Same event on several days (a camp week, a program run twice) becomes one card.
@@ -1834,7 +1835,9 @@ function renderHomeWeek(failed){
     return `<button type="button" class="hwcard" data-hwday="${ev.event_date}" aria-label="${esc(ev.title)}, ${d.toDateString()}. Open in calendar">
       <span class="hwdate"><span>${d.toLocaleDateString("en-US",{month:"short"})}</span><b>${d.getDate()}</b></span>
       <span class="hwbody"><span class="hwwhen">${esc(when(ev.event_date))}${ev.event_time?" · "+esc(ev.event_time):""}</span><span class="hwtitle">${esc(ev.title)}</span>${where?`<small>${esc(where)}${ev.host&&!where.includes(ev.host)&&ev.host!==ev.title?" · "+esc(ev.host):""}</small>`:""}${more.length?`<small>Also ${esc(more.slice(0,3).map(k=>f(dOf(k))).join(", "))}${more.length>3?" and more":""}</small>`:""}</span></button>`;}).join("");
-  box.innerHTML=keyHtml+(cards?`<div class="hwlist">${cards}</div>`+(groups.length>6?`<p class="where" style="margin:10px 0 0"><a href="/calendar">${groups.length-6} more in the next 30 days →</a></p>`:""):`<div class="emptynote">Nothing special on the calendar for the next 30 days yet. <a href="/calendar">See weekly classes and open houses</a>, or <a href="/calendar">add a public event</a>.</div>`);
+  // Card width follows the count: 1–4 cards sit in one row, 5–6 in two rows of three (never more than two rows).
+  const shown=Math.min(groups.length,6), cols=shown<=4?Math.max(shown,1):3;
+  box.innerHTML=keyHtml+(cards?`<div class="hwlist" style="--cols:${cols}">${cards}</div>`+(groups.length>4?`<p class="where hwmorelink" style="margin:10px 0 0"><a href="/calendar">${groups.length>6?`${groups.length-6} more`:"More"} in the next 30 days →</a></p>`:""):`<div class="emptynote">Nothing special on the calendar for the next 30 days yet. <a href="/calendar">See weekly classes and open houses</a>, or <a href="/calendar">add a public event</a>.</div>`);
 }
 document.addEventListener("click",e=>{const b=e.target.closest("[data-hwday]"); if(!b) return;
   const k=b.dataset.hwday, [y,m]=k.split("-").map(Number); calFilter="all"; calTowns=[]; calMonth=new Date(y,m-1,1); calDay=k;
