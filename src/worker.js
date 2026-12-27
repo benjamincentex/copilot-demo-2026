@@ -424,7 +424,10 @@ async function sendQueuedInvites(env, batch = 8) {
   const perDay = Math.max(1, Number(env.INVITES_PER_DAY) || 25);
   const done = await env.DB.prepare("SELECT COUNT(*) AS n FROM claim_invites WHERE status IN ('sent','sending') AND sent_at > datetime('now','-1 day')").first();
   const room = Math.min(batch, Math.max(0, perDay - (done.n || 0)));
-  const { results } = await env.DB.prepare("SELECT * FROM claim_invites WHERE status='queued' ORDER BY id LIMIT ?").bind(room).all();
+  // Follow-ups (rows with a send_after date) are dropped if the group has claimed or opted out since they were written.
+  await env.DB.prepare("UPDATE claim_invites SET status='discarded' WHERE status='queued' AND send_after IS NOT NULL AND (slug IN (SELECT slug FROM claims) OR slug IN (SELECT slug FROM listing_owners) OR lower(to_email) IN (SELECT lower(email) FROM outreach_optout))").run();
+  // send_after (UTC) holds approved emails until their start date.
+  const { results } = await env.DB.prepare("SELECT * FROM claim_invites WHERE status='queued' AND (send_after IS NULL OR send_after <= datetime('now')) ORDER BY id LIMIT ?").bind(room).all();
   const owner = (env.ADMIN_EMAIL || "").split(",")[0].trim(); let sent = 0; const failed = [];
   for (const r of results) {
     // Claim the row first so overlapping runs can't send twice.
@@ -523,10 +526,10 @@ const routes = {
     const drafts = results.filter((r) => r.status === "draft"), done = results.filter((r) => r.status !== "draft" && r.status !== "discarded");
     return reviewPage("Claim invites", `<h1>Claim invites</h1>
       <p class="muted">${drafts.length ? `${drafts.length} ready to send. Untick any you don't want to send yet. Each goes from "Berkli at CenTex Homeschool Hub" with replies to your inbox.` : "Nothing left to send in this batch."}</p>
-      ${done.length ? `<p>${done.map((r) => `${r.status === "sent" ? "✓" : r.status === "queued" ? "⏳" : "⚠"} ${hEsc(r.listing)}: ${r.status === "sent" ? "sent " + hEsc(String(r.sent_at || "").slice(0, 16)) + " UTC" : r.status === "queued" ? "approved, waiting for its day (25 go out daily)" : "didn't send"}`).join("<br>")}</p>` : ""}
+      ${done.length ? `<p>${done.map((r) => `${r.status === "sent" ? "✓" : r.status === "queued" ? "⏳" : "⚠"} ${hEsc(r.listing)}: ${r.status === "sent" ? "sent " + hEsc(String(r.sent_at || "").slice(0, 16)) + " UTC" : r.status === "queued" ? "approved, waiting for its day (25 go out daily" + (r.send_after ? ", starting " + hEsc(String(r.send_after).slice(0, 10)) : "") + ")" : "didn't send"}`).join("<br>")}</p>` : ""}
       ${drafts.length ? `<form method="post" action="/api/invites"><input type="hidden" name="t" value="${t}">
       ${drafts.map((r) => `<details style="border-top:1px solid #E8DCCB;padding:10px 0"><summary style="cursor:pointer"><label style="display:inline-flex;gap:8px;align-items:center"><input type="checkbox" name="id" value="${r.id}" checked style="width:auto"> <b>${hEsc(r.listing)}</b></label> <span class="muted">· ${hEsc(r.to_email)}</span></summary>
-        <p class="muted" style="margin:8px 0 4px">Subject: ${hEsc(r.subject)}</p><pre style="white-space:pre-wrap;font:inherit;background:#F8F1E7;border-radius:10px;padding:12px;margin:0">${hEsc(r.body)}</pre></details>`).join("")}
+        ${r.send_after ? `<p class="muted" style="margin:8px 0 4px">Won't send before ${hEsc(String(r.send_after).slice(0, 10))}</p>` : ""}<p class="muted" style="margin:8px 0 4px">Subject: ${hEsc(r.subject)}</p><pre style="white-space:pre-wrap;font:inherit;background:#F8F1E7;border-radius:10px;padding:12px;margin:0">${hEsc(r.body)}</pre></details>`).join("")}
       <div class="row" style="margin-top:16px"><button class="ok" name="action" value="send">Approve selected (25 go out a day)</button><button class="no" name="action" value="discard">Discard selected</button></div></form>` : ""}`);
   },
   "POST /api/invites": async (req, env) => {
@@ -1197,7 +1200,7 @@ const routes = {
 
   // Claim invites in the owner console (same queue as the emailed review page).
   "GET /api/admin/invites": async (req, env) => {
-    const { results } = await env.DB.prepare("SELECT id, listing, slug, to_email, subject, body, status, sent_at, created_at FROM claim_invites WHERE status != 'discarded' ORDER BY CASE status WHEN 'draft' THEN 0 WHEN 'queued' THEN 1 WHEN 'sending' THEN 2 ELSE 3 END, id").all();
+    const { results } = await env.DB.prepare("SELECT id, listing, slug, to_email, subject, body, status, sent_at, created_at, send_after FROM claim_invites WHERE status != 'discarded' ORDER BY CASE status WHEN 'draft' THEN 0 WHEN 'queued' THEN 1 WHEN 'sending' THEN 2 ELSE 3 END, id").all();
     const today = await env.DB.prepare("SELECT COUNT(*) AS n FROM claim_invites WHERE status IN ('sent','sending') AND sent_at > datetime('now','-1 day')").first();
     return json({ invites: results, perDay: Math.max(1, Number(env.INVITES_PER_DAY) || 25), sentLast24h: today.n || 0, emailOn: !!env.EMAIL });
   },
