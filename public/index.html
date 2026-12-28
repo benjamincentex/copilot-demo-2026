@@ -394,8 +394,14 @@ body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset
 .gspanel a{display:flex;flex-direction:column;gap:1px;padding:8px 10px;border-radius:10px;color:var(--ink);text-decoration:none}
 .gspanel a:hover,.gspanel a.on{background:var(--oak-soft)}
 .gspanel a b{font-weight:600}
-.gspanel a small{color:var(--muted);font-size:13px;line-height:1.35}
+.gspanel a small{color:var(--muted);font-size:13px;line-height:1.35;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .gspanel .gsall{margin-top:4px;border-top:1px solid var(--line);border-radius:0 0 10px 10px;color:var(--oak);font-weight:600}
+.gschoose{display:flex;flex-wrap:wrap;gap:8px;padding:6px 6px 10px;border-bottom:1px solid var(--line);margin-bottom:4px}
+.gschoose .gslbl{flex:1 1 100%;margin:2px 4px 0;font-size:13px;color:var(--muted)}
+.gspanel .gschoose a{flex-direction:row;align-items:center;gap:6px;padding:8px 14px;border:1px solid var(--line);border-radius:999px;background:var(--bg,#fff);font-weight:600;font-size:14px;color:var(--ink)}
+.gspanel .gschoose a.pri{background:var(--oak);border-color:var(--oak);color:#fff}
+.gspanel .gschoose a.pri:hover,.gspanel .gschoose a.pri.on{background:var(--oak);filter:brightness(1.08)}
+.gspanel .gschoose a span{font-weight:500;opacity:.8}
 .gspanel .gsnone{padding:12px 10px;color:var(--muted);font-size:14px}
 @media (max-width:780px){.gspanel{width:100%}}
 .hwkeys{display:flex;flex-direction:column;gap:6px;margin-bottom:10px}
@@ -1222,12 +1228,15 @@ function matches(x){
 // Search-as-you-type: every typed word must match the START of a word (so "k" finds Karate, "ced" finds Cedar Park).
 // Returns -1 for no match, otherwise a rank (higher = better: name matches first).
 const qEsc=w=>w.replace(/[.*+?^${}()|[\]\\]/g,"\\$&");
+// Directory text match. Hyphens and apostrophes are ignored ("coops" finds co-ops) and plurals match ("museums" = "museum").
+function qNorm(t){ return String(t||"").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/['’\-]/g,"").replace(/[^a-z0-9&]+/g," ").trim(); }
+function qSing(w){ return w.length>4&&w.endsWith("ies")?w.slice(0,-3)+"y":w.length>3&&w.endsWith("s")&&!w.endsWith("ss")?w.slice(0,-1):w; }
 function qScore(x,q){
-  const words=q.toLowerCase().replace(/[^a-z0-9&'\s-]/g," ").split(/\s+/).filter(Boolean); if(!words.length) return 0;
-  const name=x.n.toLowerCase(), hay=[x.n,townsOf(x).join(" "),x.d||"",x.sched||"",(x.tags||[]).join(" "),TYPES[x.type][0]].join(" ").toLowerCase();
+  const words=qNorm(q).split(" ").filter(Boolean).map(qSing); if(!words.length) return 0;
+  const name=" "+qNorm(x.n), hay=" "+qNorm([x.n,townsOf(x).join(" "),x.d||"",x.sched||"",(x.tags||[]).join(" "),TYPES[x.type][0]].join(" "));
   let score=0;
-  for(const w of words){ const re=new RegExp("(^|[^a-z0-9])"+qEsc(w));
-    if(re.test(name)) score+=name.startsWith(w)?3:2; else if(re.test(hay)) score+=1; else return -1; }
+  for(const w of words){ const k=" "+w;
+    if(name.includes(k)) score+=name.startsWith(k)?3:2; else if(hay.includes(k)) score+=1; else return -1; }
   return score;
 }
 const isFeat=x=>["featured","partner","enhanced"].includes(x.plan);
@@ -1490,7 +1499,7 @@ function gsBuild(){
     // Cards: books, classes, field trips, free downloads, hometown stories, board posts, jobs
     sec.querySelectorAll(".th-card,.book,.town,.post").forEach(c=>{ if(v==="calendar") return; const b=c.querySelector("b,h3,h4"); if(!b) return;
       const block=c.closest("[id]"); const h=c.closest(".th-block,.rsub,section")?.querySelector("h3,h2");
-      add({g:"section",t:b.textContent.trim(),u:base+(block&&block!==sec?"#"+block.id:""),page:pname+(h&&h.tagName==="H3"?" · "+h.textContent.trim():""),body:gsText(c,b)}); });
+      add({g:"card",t:b.textContent.trim(),u:base+(block&&block!==sec?"#"+block.id:""),page:pname+(h&&h.tagName==="H3"?" · "+h.textContent.trim():""),body:gsText(c,b)}); });
   });
   (window.GS_TH?.eras||[]).forEach((e,i)=>add({g:"section",t:`${e.t} (${e.y})`,u:"/texas-history#th-story",era:i,page:"Texas History · The story of Texas",body:e.lede+" "+e.ev.map(x=>x.join(" ")).join(" ")}));
   (window.GS_TH?.quiz||[]).forEach(q=>add({g:"section",t:q[0],u:"/texas-history#th-quiz",page:"Texas History · Quiz",body:q[1].join(" ")+" "+q[3]}));
@@ -1509,7 +1518,7 @@ function gsRender(){
   const idx=gsBuild();
   const sc=idx.map(d=>({d,s:gsScore(d,qs,phrase)})).filter(o=>o.s>=0).sort((a,b)=>b.s-a.s||(a.d.g==="page"?-1:0)-(b.d.g==="page"?-1:0));
   // Pages whose title matches come first; matches only in body text are capped so they don't crowd out listings.
-  let bodyOnly=0; const pages=sc.filter(o=>o.s>=qs.length*6||++bodyOnly<=(listings.length?2:4)).slice(0,6);
+  let bodyOnly=0; const pages=sc.filter(o=>o.s>=qs.length*6||++bodyOnly<=(listings.length?2:4)).slice(0,5);
   const faqs=[...document.querySelectorAll(".faq details")].map(d=>{ const q=d.querySelector("summary").textContent,a=(d.querySelector("p")||{}).textContent||""; return {q,a,s:gsScore(gsDoc({t:q,body:a}),qs,phrase)}; }).filter(f=>f.s>=0).sort((a,b)=>b.s-a.s).slice(0,2);
   const news=(NEWS||[]).map(n=>({n,s:gsScore(n._gs||(n._gs=gsDoc({t:n.title,body:(n.summary||"")+" "+(n.source||"")})),qs,phrase)})).filter(o=>o.s>=0).sort((a,b)=>b.s-a.s).slice(0,2).map(o=>o.n);
   const total=listings.length+evs.length+pages.length+faqs.length+news.length;
@@ -1518,24 +1527,37 @@ function gsRender(){
   // The strongest group goes first: a search like "texas history" or "tefa" leads with the page, a name like "saplings" with the listing.
   const topPage=pages[0]?.s||0, topList=listings[0]?(listings[0].s*3+(listings[0].x.n.toLowerCase().includes(phrase)?12:0)):0;
   const pageFirst=!townQ&&pages.length&&(topPage>=topList||topPage>=qs.length*9+12);
+  const dirPage=u=>/^\/(directory|activities)(\b|$)/.test(u); // the directory buttons already cover these
+  const bestPage=pages.find(o=>o.d.g==="page"&&!dirPage(o.d.u)&&o.s>=qs.length*6)||(pageFirst&&pages[0].d.g!=="card"&&!dirPage(pages[0].d.u)?pages[0]:null);
+  const chipName=d=>{ const v=VIEWS[d.u]; if(v&&v!=="home") return TITLES[v]+" page"; if(d.u==="/tefa") return "TEFA guide"; if(d.u==="/texas-homeschool-law") return "Texas homeschool law guide"; return d.t.replace(/:.*$/,""); };
   const H={};
-  H.list=sec("Groups and activities",listings.slice(0,pageFirst?4:6).map(({x})=>`<a href="/listing/${esc(sid(x))}"><b>${esc(x.n)}</b><small>${esc(TYPES[x.type][0])} · ${esc(townsOf(x).join(", "))}${x.d?" · "+esc(x.d.length>120?x.d.slice(0,x.d.lastIndexOf(" ",117))+"…":x.d):""}</small></a>`).join(""))+(listings.length>(pageFirst?4:6)?`<a class="gsall" href="/directory" data-gsall="1">See all ${listings.length} matching groups and activities →</a>`:"");
-  H.pages=sec("On the site",pages.map(({d})=>`<a href="${esc(d.u)}"${d.era!=null?` data-gsera="${d.era}"`:""}><b>${esc(d.t)}</b><small>${d.g==="page"?"Page":esc(d.page)}${d.body?" · "+esc(gsSnippet(d.body,qs)):""}</small></a>`).join(""));
+  H.list=sec("Groups and activities",listings.slice(0,pageFirst?4:6).map(({x})=>`<a href="/listing/${esc(sid(x))}"><b>${esc(x.n)}</b><small>${esc(TYPES[x.type][0])} · ${esc(townsOf(x).join(", "))}${x.d?" · "+esc(x.d.length>120?x.d.slice(0,x.d.lastIndexOf(" ",117))+"…":x.d):""}</small></a>`).join(""))+(listings.length>(pageFirst?4:6)?`<a class="gsall" href="/directory" data-gsall="all">See all ${listings.length} matching groups and activities →</a>`:"");
+  H.pages=sec("On the site",pages.filter(o=>!bestPage||o!==bestPage||o.d.g!=="page").map(({d})=>`<a href="${esc(d.u)}"${d.era!=null?` data-gsera="${d.era}"`:""}><b>${esc(d.t)}</b><small>${d.g==="page"?"Page":esc(d.page)}${d.body?" · "+esc(gsSnippet(d.body,qs)):""}</small></a>`).join(""));
   H.evs=sec("Upcoming events",evs.map(ev=>`<a href="/calendar" data-gsday="${esc(ev.event_date)}"><b>${esc(ev.title)}</b><small>${esc(fd(ev.event_date))}${ev.event_time?" · "+esc(ev.event_time):""}${ev.town?" · "+esc(ev.town):""}</small></a>`).join(""));
   H.faq=sec("Answers",faqs.map(f=>`<a href="/resources#faq"><b>${esc(f.q)}</b><small>${esc(f.a.slice(0,110))}${f.a.length>110?"…":""}</small></a>`).join(""));
   H.news=sec("News",news.map(n=>`<a href="${esc(n.url)}" target="_blank" rel="noopener"><b>${esc(n.title)}</b><small>${esc(n.source||"")} · ${esc(n.published||"")}</small></a>`).join(""));
-  const h=(pageFirst?[H.pages,H.list,H.evs,H.faq,H.news]:[H.list,H.pages,H.evs,H.faq,H.news]).join("");
-  gsBest=pageFirst?{u:pages[0].d.u,era:pages[0].d.era}:null;
+  // Choose where to go: the best matching page, plus the directory filtered to this search (activities and/or schools & groups).
+  const exact=listings.filter(o=>qScore(o.x,raw)>=0), nAct=exact.filter(o=>o.x.type==="activity").length, nLearn=exact.length-nAct; // same matches the directory will show
+  const chips=[];
+  if(bestPage) chips.push(`<a class="pri" href="${esc(bestPage.d.u)}"${bestPage.d.era!=null?` data-gsera="${bestPage.d.era}"`:""}>${esc(bestPage.d.g==="page"?chipName(bestPage.d):bestPage.d.t)} →</a>`);
+  const actFirst=nAct>=nLearn;
+  const cA=nAct>1?`<a${!bestPage&&actFirst?' class="pri"':""} href="/activities" data-gsall="activity">Activities &amp; field trips <span>${nAct}</span></a>`:"";
+  const cL=nLearn>1?`<a${!bestPage&&!actFirst?' class="pri"':""} href="/directory" data-gsall="learn">Schools, co-ops &amp; classes <span>${nLearn}</span></a>`:"";
+  if(actFirst) chips.push(cA,cL); else chips.push(cL,cA);
+  if(evs.length) chips.push(`<a href="/calendar">Calendar</a>`);
+  const choose=chips.filter(Boolean).length?`<div class="gschoose"><span class="gslbl">Go to</span>${chips.filter(Boolean).join("")}</div>`:"";
+  const h=choose+(pageFirst?[H.pages,H.list,H.evs,H.faq,H.news]:[H.list,H.pages,H.evs,H.faq,H.news]).join("");
+  gsBest=bestPage?{u:bestPage.d.u,era:bestPage.d.era}:null;
   panel.innerHTML=total?h:`<div class="gsnone">No matches for “${esc(raw)}”. Try a town, a subject like “swim”, “Texas history” or “TEFA”, or <a href="/directory#submit">suggest a group we're missing</a>.</div>`;
   panel.hidden=false; $("gsq").setAttribute("aria-expanded","true");
   clearTimeout(gsTimer); if(raw.length>=3) gsTimer=setTimeout(()=>hit({kind:"search",q:raw,results:total}),1500);
 }
 function gsGoEra(i){ go("/texas-history#th-story"); if(window.thShowEra) window.thShowEra(i); }
 // Enter: open the best page when a page or section is the best answer; otherwise show every matching listing.
-function gsSearchAll(force){ const q=$("gsq").value.trim(); if(!q) return; $("gsPanel").hidden=true;
+function gsSearchAll(force,where){ const q=$("gsq").value.trim(); if(!q) return; $("gsPanel").hidden=true;
   if(!force){ gsRender(); $("gsPanel").hidden=true; if(gsBest){ if(gsBest.era!=null) gsGoEra(gsBest.era); else go(gsBest.u); return; } }
   const acts=L.filter(x=>!x.test&&qScore(x,q)>=0); const actFirst=acts.length&&acts.filter(x=>x.type==="activity").length>acts.length/2;
-  state.q=q; $("q").value=q; go(actFirst?"/activities":"/directory"); render(); }
+  state.q=q; $("q").value=q; go(where==="activity"?"/activities":where==="learn"?"/directory":where==="all"?"/directory?show=all":actFirst?"/activities":"/directory"); render(); }
 $("gsq").addEventListener("input",gsRender);
 $("gsq").addEventListener("focus",()=>{ if($("gsq").value.trim().length>=2) gsRender(); });
 $("gsq").addEventListener("keydown",e=>{
@@ -1546,7 +1568,7 @@ $("gsq").addEventListener("keydown",e=>{
 });
 document.addEventListener("click",e=>{
   if(!e.target.closest(".gsearch")) { $("gsPanel").hidden=true; return; }
-  const all=e.target.closest("[data-gsall]"); if(all){ e.preventDefault(); e.stopPropagation(); gsSearchAll(true); return; }
+  const all=e.target.closest("[data-gsall]"); if(all){ e.preventDefault(); e.stopPropagation(); gsSearchAll(true,all.dataset.gsall); return; }
   const er=e.target.closest("[data-gsera]"); if(er){ e.preventDefault(); e.stopPropagation(); $("gsPanel").hidden=true; gsGoEra(+er.dataset.gsera); return; }
   const day=e.target.closest("[data-gsday]"); if(day){ e.preventDefault(); e.stopPropagation(); const k=day.dataset.gsday,[y,m]=k.split("-").map(Number); calFilter="all"; calTowns=[]; calMonth=new Date(y,m-1,1); calDay=k; $("gsPanel").hidden=true; go("/calendar"); renderCalTowns(); renderCalendar(); renderWeekly(); return; }
   if(e.target.closest(".gspanel a")) $("gsPanel").hidden=true;
