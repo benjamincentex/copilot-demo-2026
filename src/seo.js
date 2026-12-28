@@ -184,7 +184,7 @@ header a.brand{font-family:"Young Serif",Georgia,serif;font-size:21px;color:var(
 .cta{display:inline-block;background:var(--oak);color:var(--bg);padding:11px 18px;border-radius:10px;text-decoration:none;font-weight:600;margin:6px 8px 0 0}
 footer{margin:48px 0 30px;padding-top:18px;border-top:1px solid var(--line)}
 </style></head><body><div class="wrap">
-<header><a class="brand" href="/">CenTex Homeschool Hub</a><nav><a href="/directory">Directory</a><a href="/activities">Activities</a><a href="/calendar">Calendar</a><a href="/resources">Getting started</a></nav></header>
+<header><a class="brand" href="/">CenTex Homeschool Hub</a><nav><a href="/directory">Directory</a><a href="/activities">Activities</a><a href="/calendar">Calendar</a><a href="/resources">Getting started</a></nav><form action="/" method="get" role="search" style="flex:1 1 200px;max-width:300px;margin-left:auto"><input type="search" name="search" placeholder="Search groups, events, topics…" aria-label="Search the site" style="width:100%;font:inherit;font-size:15px;padding:8px 14px;border:1px solid var(--line);border-radius:999px;background:var(--surface);color:var(--ink)"></form></header>
 <main>${body}</main>
 <footer>${townLinksHtml()}<p class="where">CenTex Homeschool Hub is a free directory for Central Texas homeschool families. Listings marked unclaimed come from public sources. <a href="/leaders.html">Lead a group? Claim or add your listing.</a></p></footer>
 </div><script>try{navigator.sendBeacon("/api/hit",new Blob([JSON.stringify({path:location.pathname,ref:document.referrer})],{type:"text/plain"}))}catch(e){}</script></body></html>`;
