@@ -1968,15 +1968,10 @@ async function weeklyEvents(env, monday) {
   const soon = week.length < 4 ? open.filter((e) => e.event_date > sunday).slice(0, 4) : [];
   return { week, soon, keys: results.filter((e) => e.category === "key").slice(0, 3) };
 }
-async function sendWeeklyQuote(env, force = false) {
-  const now = new Date(), ct = new Date(now.toLocaleString("en-US", { timeZone: "America/Chicago" }));
-  if (!force && ct.getDay() !== 1) return 0;
-  const wq = quoteForDate(now), site = env.SITE_URL || "https://centexhomeschool.org";
-  const { results } = await env.DB.prepare(
-    "SELECT s.email, MIN(s.token) AS token FROM subscribers s WHERE s.unsubscribed_at IS NULL AND COALESCE(s.weekly_quotes,1)=1 AND s.token IS NOT NULL AND NOT EXISTS (SELECT 1 FROM quote_sends q WHERE q.week=? AND q.email=s.email) GROUP BY s.email LIMIT 150").bind(wq.week).all();
+// Builds one week's edition. Returns a function that makes the email for a subscriber's unsubscribe token.
+async function weeklyEdition(env, wq) {
+  const site = env.SITE_URL || "https://centexhomeschool.org";
   const escH = (t) => String(t).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-  let sent = 0;
-  if (!results.length) return 0;
   let ev = { week: [], soon: [], keys: [] };
   try { ev = await weeklyEvents(env, wq.week); } catch (e) { console.error("weekly events", e && e.message); }
   const dayName = (k) => new Date(k + "T12:00:00Z").toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" });
@@ -1987,8 +1982,8 @@ async function sendWeeklyQuote(env, force = false) {
   const eventsHtml = blocks.map(([h, l]) => `<p style="margin:22px 0 8px;font-family:'Young Serif',Georgia,serif;font-size:21px;color:#2F5A3D">${h}</p><table role="presentation" width="100%" cellpadding="0" cellspacing="0">${l.map(evHtml).join("")}</table>`).join("") + (blocks.length ? `<p style="margin:12px 0 18px;font-size:13.5px;color:#76675A">Please confirm details with the host before you go.</p>` : "");
   const eventsText = blocks.map(([h, l]) => `${h.toUpperCase()}\n${l.map(evText).join("\n")}\n\n`).join("") + (blocks.length ? "Please confirm details with the host before you go.\n\n" : "");
   const subject = ev.week.length ? "This week's homeschool events, plus a little inspiration" : `Your weekly homeschool inspiration: ${wq.t}`;
-  for (const r of results) {
-    const stopQ = `${site}/api/unsubscribe?t=${r.token}&what=quotes`, stopAll = `${site}/api/unsubscribe?t=${r.token}`;
+  return (token) => {
+    const stopQ = `${site}/api/unsubscribe?t=${token}&what=quotes`, stopAll = `${site}/api/unsubscribe?t=${token}`;
     const inner = `<p style="margin:0 0 6px;font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:#76675A;font-weight:bold">This week · ${escH(wq.t)}</p>
 <p style="margin:0 0 10px;font-family:'Young Serif',Georgia,serif;font-size:26px;line-height:1.35;color:#2A2219">&ldquo;${escH(wq.q)}&rdquo;</p>
 <p style="margin:0 0 18px;color:#76675A">— ${escH(wq.a)}</p>
@@ -1997,8 +1992,40 @@ ${eventsHtml}
 <p style="margin:0 0 18px"><a href="${site}/calendar" style="display:inline-block;background:#2F5A3D;color:#FFFBF5;text-decoration:none;font-weight:bold;padding:12px 20px;border-radius:10px">See the full calendar &rarr;</a></p>
 <p style="margin:18px 0 0;font-size:12.5px;color:#76675A">You're getting this because you subscribed at centexhomeschool.org. <a href="${stopQ}" style="color:#76675A">Stop Monday emails</a> · <a href="${stopAll}" style="color:#76675A">Unsubscribe from everything</a></p>`;
     const text = `This week: ${wq.t}\n\n"${wq.q}"\n— ${wq.a}\n\n${wq.n}\n\n${eventsText}See the full calendar: ${site}/calendar\n\nStop Monday emails: ${stopQ}\nUnsubscribe from everything: ${stopAll}`;
-    const ok = await sendMail(env, r.email, subject, text, emailShell(env, inner, `"${wq.q.slice(0, 90)}" — ${wq.a}`).replace(/<tr><td style="padding:6px 30px 22px"><table[\s\S]*?<\/table><\/td><\/tr>/, ""));
+    const html = emailShell(env, inner, `"${wq.q.slice(0, 90)}" — ${wq.a}`).replace(/<tr><td style="padding:6px 30px 22px"><table[\s\S]*?<\/table><\/td><\/tr>/, "");
+    return { subject, text, html };
+  };
+}
+async function sendWeeklyQuote(env, force = false) {
+  const now = new Date(), ct = new Date(now.toLocaleString("en-US", { timeZone: "America/Chicago" }));
+  if (!force && ct.getDay() !== 1) return 0;
+  const wq = quoteForDate(now);
+  const { results } = await env.DB.prepare(
+    "SELECT s.email, MIN(s.token) AS token FROM subscribers s WHERE s.unsubscribed_at IS NULL AND COALESCE(s.weekly_quotes,1)=1 AND s.token IS NOT NULL AND NOT EXISTS (SELECT 1 FROM quote_sends q WHERE q.week=? AND q.email=s.email) GROUP BY s.email LIMIT 150").bind(wq.week).all();
+  if (!results.length) return 0;
+  const edition = await weeklyEdition(env, wq);
+  let sent = 0;
+  for (const r of results) {
+    const m = edition(r.token);
+    const ok = await sendMail(env, r.email, m.subject, m.text, m.html);
     await env.DB.prepare("INSERT OR IGNORE INTO quote_sends (week, email, ok) VALUES (?,?,?)").bind(wq.week, r.email, ok ? 1 : 0).run();
+    if (ok) sent++;
+  }
+  return sent;
+}
+// Test copies: add a row to outbox with kind 'weekly-test' and status 'queued', and the next edition goes to that
+// address alone within 10 minutes. Subscribers aren't touched, and the unsubscribe links in a test do nothing.
+async function sendWeeklyTests(env) {
+  const { results } = await env.DB.prepare("SELECT id, to_email FROM outbox WHERE kind='weekly-test' AND status='queued' ORDER BY id LIMIT 5").all();
+  if (!results.length) return 0;
+  const next = new Date(); while (new Date(next.toLocaleString("en-US", { timeZone: "America/Chicago" })).getDay() !== 1) next.setTime(next.getTime() + 86400000);
+  const m = (await weeklyEdition(env, quoteForDate(next)))("test");
+  let sent = 0;
+  for (const r of results) {
+    const lock = await env.DB.prepare("UPDATE outbox SET status='sending' WHERE id=? AND status='queued'").bind(r.id).run();
+    if (!lock.meta.changes) continue;
+    const ok = await sendMail(env, r.to_email, `[Test] ${m.subject}`, m.text, m.html);
+    await env.DB.prepare("UPDATE outbox SET status=?, sent_at=datetime('now') WHERE id=?").bind(ok ? "sent" : "failed", r.id).run();
     if (ok) sent++;
   }
   return sent;
@@ -2188,7 +2215,7 @@ async function seoPage(request, env, url) {
 
 export default {
   async scheduled(event, env, ctx) {
-    if (event.cron === "*/10 * * * *") { ctx.waitUntil(snapshotSites(env)); }
+    if (event.cron === "*/10 * * * *") { ctx.waitUntil(snapshotSites(env)); ctx.waitUntil(sendWeeklyTests(env).catch((e) => console.error("weekly test failed", e && e.message))); }
     // Claim invites run on their own schedule: review digest plus a small batch of approved invites (25 a day max).
     if (event.cron === "5-55/10 * * * *") { ctx.waitUntil(claimInviteDigest(env).catch((e) => console.error("invite digest failed", e && e.message)).then(() => sendQueuedInvites(env, 8)).catch((e) => console.error("invite queue failed", e && e.message)));
       ctx.waitUntil(postApprovedSocial(env).catch((e) => console.error("social post failed", e && e.message))); return; }
