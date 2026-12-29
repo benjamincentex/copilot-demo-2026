@@ -187,6 +187,7 @@ header a.brand{font-family:"Young Serif",Georgia,serif;font-size:21px;color:var(
 .lead{color:var(--muted);font-size:18px;max-width:62ch}.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:12px}
 .card{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:16px;display:flex;flex-direction:column;gap:6px}.card h3{margin:0;font-size:17px}.where{color:var(--muted);font-size:14px}
 .guide ul,.guide ol{padding-left:22px}.guide li{margin-bottom:6px}.guide .btn{display:inline-block;background:var(--oak);color:var(--bg);padding:10px 16px;border-radius:10px;text-decoration:none;font-weight:600;margin:6px 8px 0 0}.guide h4,.guide h3{font-family:"Young Serif",Georgia,serif;font-weight:400;font-size:20px;margin:22px 0 8px}
+.guide .big{font-family:"Young Serif",Georgia,serif;font-size:44px;line-height:1.1;color:var(--oak);margin-top:14px}.tefa-links{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:10px}.tefa-links a{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:12px 14px;text-decoration:none}.tefa-links b,.tefa-links span{display:block}.tefa-links span{color:var(--muted);font-size:14px}
 .cta{display:inline-block;background:var(--oak);color:var(--bg);padding:11px 18px;border-radius:10px;text-decoration:none;font-weight:600;margin:6px 8px 0 0}
 footer{margin:48px 0 30px;padding-top:18px;border-top:1px solid var(--line)}
 </style></head><body><div class="wrap">
@@ -257,6 +258,7 @@ export async function sitemap(env) {
     const r = await env.DB.prepare("SELECT (SELECT MAX(created_at) FROM news WHERE status='live') AS news, (SELECT MAX(MAX(created_at, COALESCE(reviewed_at, ''))) FROM events WHERE status='approved') AS events").first();
     mods["/news"] = r.news; mods["/calendar"] = r.events;
   } catch (e) { console.error("sitemap dates", e && e.message); }
+  for (const [k, g] of Object.entries(GUIDES)) mods["/" + k] = g.updated;
   for (const x of all) mods[`/listing/${x.slug}`] = x.mod;
   const lastmod = (p) => { const d = String(mods[p] || "").slice(0, 10); return /^\d{4}-\d{2}-\d{2}$/.test(d) ? `<lastmod>${d}</lastmod>` : ""; };
   const land = [...TOWNS.filter(([, t]) => townHasPage(all, t)).map(([s]) => s), ...Object.keys(TOPICS)];
@@ -330,16 +332,27 @@ ${similar.length ? `<h2>Similar ${esc((TYPE_PLURAL[x.type] || "listings").toLowe
 }
 
 // ---- Standalone guides built from the same text as the Getting started page: /tefa and /texas-homeschool-law ----
+// updated = the day the guide's wording last changed. Change it when you edit the guide; leave it out if unsure.
+const TEFA_DEADLINE = "2027-03-04", TEFA_EVENT_ID = 55; // the "applications close" event on the calendar
 const GUIDES = {
   "tefa": { from: 'id="tefa"', to: 'id="faq"', h1: "TEFA for homeschool families: Texas Education Freedom Accounts explained",
     title: "TEFA for Homeschoolers: $2,000 Texas ESA, Approved Expenses & 2027–28 Applications | CenTex Homeschool Hub",
     desc: "How Texas Education Freedom Accounts (TEFA) work for homeschool families: the $2,000 yearly amount, what you can and can't spend it on, approved providers, and the 2027–28 application window (Dec 8, 2026 – Mar 4, 2027).",
-    faqMatch: /TEFA|cost/i },
+    updated: "2026-12-29", faqMatch: /TEFA|cost/i },
   "texas-homeschool-law": { from: 'id="law"', to: 'id="tefa"', h1: "Texas homeschool law in plain language",
     title: "Texas Homeschool Law 2026: Requirements, Withdrawing & New 2025 Laws (UIL, College) | CenTex Homeschool Hub",
     desc: "What Texas homeschool law requires and what it doesn't: no registration, testing or teaching certificate, how to withdraw from public school, plus the 2025 laws on UIL access (SB 401), college admissions (HB 3041) and the Homeschool Freedom Act (HB 2674).",
     faqMatch: /legal|register|degree|tests|days|diplomas|sports/i },
 };
+// Deadline reminder signup on /tefa. Uses the calendar's "Remind me" list; hides itself once the window closes.
+function tefaReminder() {
+  if (new Date(Date.now() - 6 * 3600000).toISOString().slice(0, 10) >= TEFA_DEADLINE) return "";
+  return `<form id="remind" class="card" style="margin:18px 0;max-width:640px" novalidate><b style="font-size:18px">Get a reminder before the March 4 deadline</b>
+<span>We'll email you two weeks before and again the day before, whether you're applying or recertifying.</span>
+<span style="display:flex;gap:8px;flex-wrap:wrap"><input id="remind-email" type="email" required maxlength="160" autocomplete="email" placeholder="you@example.com" aria-label="Email" style="flex:1 1 200px;min-width:0;font:inherit;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink)"><button class="cta" type="submit" style="margin:0;border:0;font:inherit;font-weight:600;cursor:pointer">Remind me</button></span>
+<span id="remind-status" role="status"></span><span class="where">Free. You'll also get our monthly newsletter and Monday email with the week's events and a quote. Unsubscribe anytime, and we never share your email.</span></form>
+<script>document.getElementById("remind").addEventListener("submit",async function(e){e.preventDefault();var i=document.getElementById("remind-email"),s=document.getElementById("remind-status"),b=this.querySelector("button"),v=i.value.trim();if(!/^\\S+@\\S+\\.\\S+$/.test(v)){s.textContent="Enter a valid email address.";i.focus();return}b.disabled=true;s.textContent="Saving…";try{var r=await fetch("/api/cal/remind",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({id:${TEFA_EVENT_ID},email:v})}),j=await r.json().catch(function(){return {}});if(r.ok){i.value="";s.textContent="You're set. We'll email you before March 4."}else s.textContent=j.error||"That didn't work. Please try again."}catch(x){s.textContent="That didn't work. Please try again."}b.disabled=false})</script>`;
+}
 export async function guidePage(env, key) {
   const g = GUIDES[key]; if (!g) return null;
   const html = await (await env.ASSETS.fetch(new Request("https://assets.local/index.html"))).text();
@@ -353,11 +366,11 @@ export async function guidePage(env, key) {
   const path = "/" + key;
   const body = `<p class="where" style="margin-top:20px"><a href="/resources">Getting started</a> › ${esc(key === "tefa" ? "TEFA" : "Texas homeschool law")}</p>
 <h1>${esc(g.h1)}</h1>
-<div class="guide">${sec}</div>
+${key === "tefa" ? tefaReminder() : ""}<div class="guide">${sec}</div>
 ${qa.length ? `<h2>Common questions</h2>${qa.map((m) => `<details class="card" style="margin-bottom:8px"><summary><b>${m[1]}</b></summary><p style="margin:6px 0 0">${m[2]}</p></details>`).join("")}` : ""}
 <h2>Find your people</h2><p>Browse <a href="/directory">co-ops, microschools, classes and groups</a> near you, check the <a href="/calendar">homeschool calendar</a>, or read <a href="${key === "tefa" ? "/texas-homeschool-law" : "/tefa"}">${key === "tefa" ? "Texas homeschool law in plain language" : "how TEFA works for homeschoolers"}</a>.</p>
 <p class="where">General information, not legal or financial advice. Rules can change, so check the official sources linked above.</p>`;
-  const ldObjs = [{ "@type": "WebPage", name: g.title, description: g.desc, url: SITE + path, dateModified: new Date().toISOString().slice(0, 10), about: { "@type": "State", name: "Texas" } },
+  const ldObjs = [{ "@type": "WebPage", name: g.title, description: g.desc, url: SITE + path, dateModified: g.updated, about: { "@type": "State", name: "Texas" } },
     breadcrumbLd([["Home", "/"], ["Getting started", "/resources"], [key === "tefa" ? "TEFA" : "Texas homeschool law", path]])];
   if (qa.length) ldObjs.push({ "@type": "FAQPage", mainEntity: qa.map((m) => ({ "@type": "Question", name: plain(m[1]), acceptedAnswer: { "@type": "Answer", text: plain(m[2]) } })) });
   return shell({ title: g.title, desc: g.desc, path, body, ldObjs });

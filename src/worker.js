@@ -146,12 +146,12 @@ async function joinBlock(env, email) {
     const token = randomToken(16);
     await env.DB.prepare("INSERT INTO join_tokens (token, email) VALUES (?,?)").bind(token, e).run();
     const site = env.SITE_URL || "https://centexhomeschool.org";
-    return `Stay in the loop: our monthly newsletter covers open houses, deadlines, homeschool days and Texas law changes, and every Monday we send a short quote to inspire you on your homeschool journey.\n\nGet the newsletter + Monday quotes: ${site}/api/join?t=${token}\n\n`;
+    return `Stay in the loop: our monthly newsletter covers open houses, deadlines, homeschool days and Texas law changes, and every Monday we send that week's events for all homeschool families, plus a short quote.\n\nGet the newsletter + Monday events: ${site}/api/join?t=${token}\n\n`;
   } catch (err) { console.error("joinBlock failed", err && err.message); return ""; }
 }
 function welcomeText(env, token, ref) {
   const site = env.SITE_URL || "https://centexhomeschool.org";
-  return `Hi there,\n\nThanks for signing up for the CenTex Homeschool Hub newsletter. Once a month you'll get registration dates coming up, groups with open spots, new listings near you and public homeschool events around Central Texas. And every Monday, a short quote to inspire you on your homeschool journey.\n\n` +
+  return `Hi there,\n\nThanks for signing up for the CenTex Homeschool Hub newsletter. Once a month you'll get registration dates coming up, groups with open spots, new listings near you and public homeschool events around Central Texas. And every Monday, you'll get that week's events for all homeschool families, plus a short quote to inspire you.\n\n` +
     `Your Texas Homeschool Starter Checklist: ${site}/checklist.html\n\nWhile you wait for the first issue:\n- Find co-ops and classes near you: ${site}/directory\n- Homeschool-friendly activities: ${site}/activities\n- Take the 5-question quiz to find your fit: ${site}/#fit\n- See open houses and deadlines: ${site}/calendar\n\n` +
     `${shareLine(env, ref)}\n\nThanks,\nBerkli\nCenTex Homeschool Hub\n\nDon't want these emails? Unsubscribe: ${site}/api/unsubscribe?t=${token}`;
 }
@@ -637,7 +637,7 @@ const routes = {
     const row = t ? await env.DB.prepare("SELECT email FROM join_tokens WHERE token=?").bind(t).first() : null;
     if (!row) return simplePage("Join", "That link has expired. You can sign up on our home page anytime.");
     const esc = (x) => String(x).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
-    return simplePage("Join", "Get the monthly newsletter and a Monday quote for your homeschool journey?",
+    return simplePage("Join", "Get the monthly newsletter, plus the week's homeschool events and a quote every Monday?",
       `<p style="color:#76675A">We'll send them to <b>${esc(row.email)}</b>. Unsubscribe anytime.</p><form method="post" action="/api/join?t=${t}"><button style="font:inherit;font-weight:bold;background:#2F5A3D;color:#FFFBF5;border:0;border-radius:10px;padding:12px 22px;cursor:pointer">Yes, sign me up</button></form>`);
   },
   "POST /api/join": async (req, env) => {
@@ -654,7 +654,7 @@ const routes = {
       await sendMail(env, email, "Welcome to CenTex Homeschool Hub", welcomeText(env, token, ref));
     }
     await env.DB.prepare("DELETE FROM join_tokens WHERE email=?").bind(email).run();
-    return simplePage("Welcome", "You're in! Watch for the monthly newsletter and a quote every Monday.");
+    return simplePage("Welcome", "You're in! Watch for the monthly newsletter, plus events and a quote every Monday.");
   },
 
   // One-click unsubscribe from inbox providers (RFC 8058): POST to the same link.
@@ -669,7 +669,7 @@ const routes = {
     if (t && quotesOnly) { await env.DB.prepare("UPDATE subscribers SET weekly_quotes=0 WHERE token=?").bind(t).run(); ok = true; }
     else if (t) { const r = await env.DB.prepare("UPDATE subscribers SET unsubscribed_at=datetime('now') WHERE token=? AND unsubscribed_at IS NULL").bind(t).run(); ok = true; }
     const msg = !ok ? "That unsubscribe link isn't valid. Reply to any of our emails and we'll take you off the list."
-      : quotesOnly ? "Done. You won't get the weekly quote anymore. You'll still get the monthly newsletter." : "You're unsubscribed. You won't get CenTex Homeschool Hub emails anymore.";
+      : quotesOnly ? "Done. You won't get the Monday email anymore. You'll still get the monthly newsletter." : "You're unsubscribed. You won't get CenTex Homeschool Hub emails anymore.";
     return new Response(`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Unsubscribe · CenTex Homeschool Hub</title><body style="font-family:system-ui,sans-serif;background:#F8F1E7;color:#2A2219;padding:48px 16px;text-align:center"><h1 style="font-family:Georgia,serif;font-weight:normal">${msg}</h1><p><a href="/" style="color:#3546A8">Back to CenTex Homeschool Hub</a></p></body>`, { headers: { "content-type": "text/html; charset=utf-8" } });
   },
 
@@ -1841,6 +1841,19 @@ async function monthlyReports(env) {
   }
 }
 
+// TEFA deadline: people who asked for the March 4 reminder also get one two weeks ahead, since documents can't be added late.
+// The day-before email comes from sendEventReminders below.
+const TEFA_EARLY = "2027-02-18", TEFA_EVENT_ID = 55;
+async function sendTefaEarlyReminder(env) {
+  const { results } = await env.DB.prepare(
+    "SELECT r.email, MIN(s.token) AS token FROM event_reminders r JOIN events e ON e.id=r.event_id LEFT JOIN subscribers s ON s.email=r.email AND s.unsubscribed_at IS NULL WHERE r.event_id=? AND r.sent=0 AND e.status='approved' AND date('now','-6 hours')=? GROUP BY r.email LIMIT 1000").bind(TEFA_EVENT_ID, TEFA_EARLY).all();
+  const site = env.SITE_URL || "https://centexhomeschool.org";
+  for (const r of results) {
+    await sendMail(env, r.email, "Two weeks left: TEFA closes March 4",
+      `You asked us to remind you: TEFA applications for 2027–28 close Thursday, March 4 at 11:59 p.m. Central.\n\nNew to TEFA? Gather your documents now. The state generally won't accept them after the deadline.\n\nAlready have TEFA? You don't need a new application, but you do need to recertify by March 4.\n\nChecklist for both: ${site}/tefa\nOfficial TEFA site: https://educationfreedom.texas.gov/\n\nWe'll send one more reminder the day before.\n\nCenTex Homeschool Hub${r.token ? "\nUnsubscribe from all emails: " + site + "/api/unsubscribe?t=" + r.token : ""}`);
+  }
+}
+
 // Event reminders: runs with the 8 a.m. daily job and emails anyone who asked about tomorrow's events.
 async function sendEventReminders(env) {
   const { results } = await env.DB.prepare(
@@ -1938,7 +1951,23 @@ async function dailyDigest(env) {
   await notifyOwner(env, "Your CenTex Homeschool Hub daily summary", "Here's what's new in the last 24 hours.\n\n" + lines.join("\n\n") + "\n\nRemove anything that breaks the rules from your owner page.");
 }
 
-// ---------- Weekly inspirational quote email (Mondays) ----------
+// ---------- Weekly email (Mondays): this week's events for all families + a quote ----------
+// Same rules as "What's coming up" on the home page: only events open to every family (public and activity) plus
+// statewide key dates. School-specific open houses and deadlines stay out.
+async function weeklyEvents(env, monday) {
+  const day = (k, n) => { const d = new Date(k + "T12:00:00Z"); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+  const sunday = day(monday, 6);
+  const { results } = await env.DB.prepare(
+    "SELECT title, event_date, event_time, town, place, host, link, category FROM events WHERE status='approved' AND ((category IN ('public','activity') AND event_date BETWEEN ?1 AND ?2) OR (category='key' AND event_date BETWEEN ?1 AND ?3)) ORDER BY event_date, id LIMIT 200").bind(monday, day(monday, 30), day(monday, 75)).all();
+  const mins = (t) => { const m = String(t || "").match(/(\d{1,2})(?::(\d{2}))?\s*(am|pm)?/i); if (!m) return 9999; let h = Number(m[1]) % 12; const ap = (m[3] || (String(t).match(/am|pm/i) || [""])[0]).toLowerCase(); if (ap === "pm") h += 12; return h * 60 + Number(m[2] || 0); };
+  results.sort((a, b) => a.event_date.localeCompare(b.event_date) || mins(a.event_time) - mins(b.event_time));
+  // The same event on several days is listed once.
+  const seen = new Set(), open = results.filter((e) => { if (e.category === "key") return false; const k = (e.title + "|" + (e.host || "")).toLowerCase(); if (seen.has(k)) return false; seen.add(k); return true; });
+  const week = open.filter((e) => e.event_date <= sunday).slice(0, 12);
+  // On a quiet week, show a few that are coming up next so the email is still useful.
+  const soon = week.length < 4 ? open.filter((e) => e.event_date > sunday).slice(0, 4) : [];
+  return { week, soon, keys: results.filter((e) => e.category === "key").slice(0, 3) };
+}
 async function sendWeeklyQuote(env, force = false) {
   const now = new Date(), ct = new Date(now.toLocaleString("en-US", { timeZone: "America/Chicago" }));
   if (!force && ct.getDay() !== 1) return 0;
@@ -1947,16 +1976,28 @@ async function sendWeeklyQuote(env, force = false) {
     "SELECT s.email, MIN(s.token) AS token FROM subscribers s WHERE s.unsubscribed_at IS NULL AND COALESCE(s.weekly_quotes,1)=1 AND s.token IS NOT NULL AND NOT EXISTS (SELECT 1 FROM quote_sends q WHERE q.week=? AND q.email=s.email) GROUP BY s.email LIMIT 150").bind(wq.week).all();
   const escH = (t) => String(t).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
   let sent = 0;
+  if (!results.length) return 0;
+  let ev = { week: [], soon: [], keys: [] };
+  try { ev = await weeklyEvents(env, wq.week); } catch (e) { console.error("weekly events", e && e.message); }
+  const dayName = (k) => new Date(k + "T12:00:00Z").toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" });
+  const where = (e) => [e.place || e.host, e.town && !String(e.place || "").includes(e.town) ? e.town : ""].filter(Boolean).join(", ");
+  const evHtml = (e) => `<tr><td style="padding:11px 0;border-top:1px solid #EADCC9"><span style="font-size:13px;color:#2F5A3D;font-weight:bold">${escH(dayName(e.event_date))}${e.event_time ? " · " + escH(e.event_time) : ""}</span><br>${/^https?:\/\//i.test(e.link || "") ? `<a href="${hEsc(e.link)}" style="color:#3546A8;font-weight:bold">${escH(e.title)}</a>` : `<b>${escH(e.title)}</b>`}${where(e) ? `<br><span style="font-size:14px;color:#76675A">${escH(where(e))}</span>` : ""}</td></tr>`;
+  const evText = (e) => `- ${dayName(e.event_date)}${e.event_time ? ", " + e.event_time : ""}: ${e.title}${where(e) ? " (" + where(e) + ")" : ""}${e.link ? "\n  " + e.link : ""}`;
+  const blocks = [["This week for all homeschool families", ev.week], ["Coming up soon", ev.soon], ["Key dates", ev.keys]].filter(([, l]) => l.length);
+  const eventsHtml = blocks.map(([h, l]) => `<p style="margin:22px 0 8px;font-family:'Young Serif',Georgia,serif;font-size:21px;color:#2F5A3D">${h}</p><table role="presentation" width="100%" cellpadding="0" cellspacing="0">${l.map(evHtml).join("")}</table>`).join("") + (blocks.length ? `<p style="margin:12px 0 18px;font-size:13.5px;color:#76675A">Please confirm details with the host before you go.</p>` : "");
+  const eventsText = blocks.map(([h, l]) => `${h.toUpperCase()}\n${l.map(evText).join("\n")}\n\n`).join("") + (blocks.length ? "Please confirm details with the host before you go.\n\n" : "");
+  const subject = ev.week.length ? "This week's homeschool events, plus a little inspiration" : `Your weekly homeschool inspiration: ${wq.t}`;
   for (const r of results) {
     const stopQ = `${site}/api/unsubscribe?t=${r.token}&what=quotes`, stopAll = `${site}/api/unsubscribe?t=${r.token}`;
     const inner = `<p style="margin:0 0 6px;font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:#76675A;font-weight:bold">This week · ${escH(wq.t)}</p>
 <p style="margin:0 0 10px;font-family:'Young Serif',Georgia,serif;font-size:26px;line-height:1.35;color:#2A2219">&ldquo;${escH(wq.q)}&rdquo;</p>
 <p style="margin:0 0 18px;color:#76675A">— ${escH(wq.a)}</p>
 <p style="margin:0 0 18px">${escH(wq.n)}</p>
-<p style="margin:0 0 18px"><a href="${site}/calendar" style="display:inline-block;background:#2F5A3D;color:#FFFBF5;text-decoration:none;font-weight:bold;padding:12px 20px;border-radius:10px">See what's happening this week &rarr;</a></p>
-<p style="margin:18px 0 0;font-size:12.5px;color:#76675A">You're getting this because you subscribed at centexhomeschool.org. <a href="${stopQ}" style="color:#76675A">Stop weekly quotes</a> · <a href="${stopAll}" style="color:#76675A">Unsubscribe from everything</a></p>`;
-    const text = `This week: ${wq.t}\n\n"${wq.q}"\n— ${wq.a}\n\n${wq.n}\n\nSee what's happening this week: ${site}/calendar\n\nStop weekly quotes: ${stopQ}\nUnsubscribe from everything: ${stopAll}`;
-    const ok = await sendMail(env, r.email, `Your weekly homeschool inspiration: ${wq.t}`, text, emailShell(env, inner, `"${wq.q.slice(0, 90)}" — ${wq.a}`).replace(/<tr><td style="padding:6px 30px 22px"><table[\s\S]*?<\/table><\/td><\/tr>/, ""));
+${eventsHtml}
+<p style="margin:0 0 18px"><a href="${site}/calendar" style="display:inline-block;background:#2F5A3D;color:#FFFBF5;text-decoration:none;font-weight:bold;padding:12px 20px;border-radius:10px">See the full calendar &rarr;</a></p>
+<p style="margin:18px 0 0;font-size:12.5px;color:#76675A">You're getting this because you subscribed at centexhomeschool.org. <a href="${stopQ}" style="color:#76675A">Stop Monday emails</a> · <a href="${stopAll}" style="color:#76675A">Unsubscribe from everything</a></p>`;
+    const text = `This week: ${wq.t}\n\n"${wq.q}"\n— ${wq.a}\n\n${wq.n}\n\n${eventsText}See the full calendar: ${site}/calendar\n\nStop Monday emails: ${stopQ}\nUnsubscribe from everything: ${stopAll}`;
+    const ok = await sendMail(env, r.email, subject, text, emailShell(env, inner, `"${wq.q.slice(0, 90)}" — ${wq.a}`).replace(/<tr><td style="padding:6px 30px 22px"><table[\s\S]*?<\/table><\/td><\/tr>/, ""));
     await env.DB.prepare("INSERT OR IGNORE INTO quote_sends (week, email, ok) VALUES (?,?,?)").bind(wq.week, r.email, ok ? 1 : 0).run();
     if (ok) sent++;
   }
@@ -2120,7 +2161,7 @@ const SEO = {
   "/jobs": ["Homeschool Tutors & Teaching Jobs in Austin and Central Texas | CenTex Homeschool Hub", "Find homeschool tutors, or co-op, microschool and enrichment teaching jobs, around Austin and Central Texas."],
   "/texas-history": ["Texas History for Homeschoolers: Field Trips, Books, Classes & Printables | CenTex Homeschool Hub", "Teach Texas history at home: an interactive timeline, Central Texas field trips, classes, the best books, free printables, a quiz and a printable Texas history passport."],
   "/news": ["Texas Homeschool News This Week: TEFA, New Bills & UIL Updates | CenTex Homeschool Hub", "What changed for Texas homeschool families: TEFA application dates and repeal bills, the 2027 legislative session, UIL access and court rulings, explained in plain language with a link to every source. Updated weekly."],
-  "/newsletter": ["Central Texas Homeschool Newsletter | CenTex Homeschool Hub", "A monthly newsletter with homeschool open houses, deadlines, new groups and law changes in Central Texas, plus a short Monday quote to inspire you."],
+  "/newsletter": ["Central Texas Homeschool Newsletter | CenTex Homeschool Hub", "A monthly newsletter with homeschool open houses, deadlines, new groups and law changes in Central Texas, plus a Monday email with the week's events for all families and a short quote."],
 };
 async function seoPage(request, env, url) {
   const res = await env.ASSETS.fetch(request);
@@ -2151,7 +2192,7 @@ export default {
     // Claim invites run on their own schedule: review digest plus a small batch of approved invites (25 a day max).
     if (event.cron === "5-55/10 * * * *") { ctx.waitUntil(claimInviteDigest(env).catch((e) => console.error("invite digest failed", e && e.message)).then(() => sendQueuedInvites(env, 8)).catch((e) => console.error("invite queue failed", e && e.message)));
       ctx.waitUntil(postApprovedSocial(env).catch((e) => console.error("social post failed", e && e.message))); return; }
-    if (event.cron === "0 13 * * *") { ctx.waitUntil(dailyDigest(env)); ctx.waitUntil(monthlyReports(env)); ctx.waitUntil(sendEventReminders(env)); ctx.waitUntil(availReminders(env)); ctx.waitUntil(sendWeeklyQuote(env)); }
+    if (event.cron === "0 13 * * *") { ctx.waitUntil(dailyDigest(env)); ctx.waitUntil(monthlyReports(env)); ctx.waitUntil(sendEventReminders(env)); ctx.waitUntil(sendTefaEarlyReminder(env)); ctx.waitUntil(availReminders(env)); ctx.waitUntil(sendWeeklyQuote(env)); }
     ctx.waitUntil(processNewsletters(env, 200));
   },
 
