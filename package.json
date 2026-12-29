@@ -4,6 +4,7 @@
   "scripts": {
     "dev": "wrangler dev",
     "deploy": "wrangler deploy",
+    "listing-dates": "node scripts/listing-dates.mjs",
     "db:schema": "wrangler d1 execute centexhomeschool --remote --file=schema.sql"
   },
   "devDependencies": { "wrangler": "4.40.0" }

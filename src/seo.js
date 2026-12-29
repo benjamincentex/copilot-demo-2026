@@ -36,7 +36,9 @@ export const TOPICS = {
 
 // ---- Data ----
 // listings.js is a JS array literal, one listing per line. Convert each line to JSON (quote bare keys outside strings).
-function parseListingLine(line) {
+// Short fingerprint of a listing's line, so a saved date is only used while the listing is unchanged.
+export function fingerprint(s) { let h = 0x811c9dc5; for (const c of s.trim().replace(/,$/, "")) h = Math.imul(h ^ c.codePointAt(0), 0x01000193) >>> 0; return h.toString(36); }
+export function parseListingLine(line) {
   const m = line.match(/\{n:.*\}/); if (!m) return null;
   const json = m[0].replace(/"(?:[^"\\]|\\.)*"|([{,]\s*)([A-Za-z_]\w*)\s*:/g, (all, pre, key) => (key ? `${pre}"${key}":` : all));
   try { return JSON.parse(json); } catch { return null; }
@@ -45,15 +47,19 @@ let cache = { at: 0, list: null };
 export async function directoryListings(env) {
   if (cache.list && Date.now() - cache.at < 5 * 60000) return cache.list;
   const txt = await (await env.ASSETS.fetch(new Request("https://assets.local/listings.js"))).text();
+  // mod = the day the listing last changed (for the sitemap); left empty when unknown.
+  let dates = {};
+  try { dates = await (await env.ASSETS.fetch(new Request("https://assets.local/listing-dates.json"))).json(); } catch {}
   const list = [];
-  for (const line of txt.split("\n")) { const x = parseListingLine(line); if (x && x.n && !x.test) list.push({ ...x, slug: slugify(x.n) }); }
+  for (const line of txt.split("\n")) { const x = parseListingLine(line); if (x && x.n && !x.test) { const slug = slugify(x.n), [day, print] = dates[slug] || []; list.push({ ...x, slug, mod: print === fingerprint(line) ? day : "" }); } }
   try {
-    const { results: ul } = await env.DB.prepare("SELECT slug, data FROM user_listings WHERE status='live'").all();
-    for (const r of ul) { try { const d = JSON.parse(r.data); if (d && d.n && !list.some((x) => x.slug === r.slug)) list.push({ ...d, slug: r.slug }); } catch {} }
-    const { results: ov } = await env.DB.prepare("SELECT slug, data FROM listing_overrides").all();
+    const { results: ul } = await env.DB.prepare("SELECT slug, data, created_at FROM user_listings WHERE status='live'").all();
+    for (const r of ul) { try { const d = JSON.parse(r.data); if (d && d.n && !list.some((x) => x.slug === r.slug)) list.push({ ...d, slug: r.slug, mod: String(r.created_at || "").slice(0, 10) }); } catch {} }
+    const { results: ov } = await env.DB.prepare("SELECT slug, data, updated_at FROM listing_overrides").all();
     const bySlug = Object.fromEntries(list.map((x) => [x.slug, x]));
     for (const r of ov) {
       const x = bySlug[r.slug]; if (!x) continue;
+      const day = String(r.updated_at || "").slice(0, 10); if (x.mod && day > x.mod) x.mod = day;
       try { const d = JSON.parse(r.data); for (const k of ["n", "town", "ages", "sched", "d", "tags", "type", "also"]) if (d[k] != null && d[k] !== "") x[k] = d[k]; for (const k of ["site", "fb"]) if (typeof d[k] === "string") x[k] = d[k]; if (d.hidden) x.hidden = true; if (d.claimed) x.claimed = true; } catch {}
     }
   } catch (e) { console.error("seo listings", e && e.message); }
@@ -244,11 +250,18 @@ ${nearby.length ? `<h2>Nearby in ${esc(nearNames)}</h2><p class="where">Co-ops, 
 // ---- sitemap.xml and llms.txt ----
 const STATIC_PAGES = [["/tefa", "0.8"], ["/texas-homeschool-law", "0.8"], ["/", "1.0"], ["/directory", "0.9"], ["/activities", "0.9"], ["/calendar", "0.8"], ["/resources", "0.8"], ["/texas-history", "0.7"], ["/news", "0.6"], ["/community", "0.6"], ["/jobs", "0.6"], ["/newsletter", "0.6"], ["/checklist.html", "0.6"], ["/texas-history-passport.html", "0.6"]];
 export async function sitemap(env) {
-  const today = new Date().toISOString().slice(0, 10);
   const all = await directoryListings(env);
+  // Only real change dates go in <lastmod>. Pages without a known date leave it out, which search engines allow.
+  const mods = {};
+  try {
+    const r = await env.DB.prepare("SELECT (SELECT MAX(created_at) FROM news WHERE status='live') AS news, (SELECT MAX(MAX(created_at, COALESCE(reviewed_at, ''))) FROM events WHERE status='approved') AS events").first();
+    mods["/news"] = r.news; mods["/calendar"] = r.events;
+  } catch (e) { console.error("sitemap dates", e && e.message); }
+  for (const x of all) mods[`/listing/${x.slug}`] = x.mod;
+  const lastmod = (p) => { const d = String(mods[p] || "").slice(0, 10); return /^\d{4}-\d{2}-\d{2}$/.test(d) ? `<lastmod>${d}</lastmod>` : ""; };
   const land = [...TOWNS.filter(([, t]) => townHasPage(all, t)).map(([s]) => s), ...Object.keys(TOPICS)];
   const urls = [...STATIC_PAGES.map(([p, pr]) => [p, pr]), ...land.map((s) => [`/homeschool/${s}`, "0.8"]), ...all.map((x) => [`/listing/${x.slug}`, "0.6"])];
-  return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.map(([p, pr]) => `  <url><loc>${SITE}${p}</loc><lastmod>${today}</lastmod><priority>${pr}</priority></url>`).join("\n")}\n</urlset>\n`;
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.map(([p, pr]) => `  <url><loc>${SITE}${p}</loc>${lastmod(p)}<priority>${pr}</priority></url>`).join("\n")}\n</urlset>\n`;
 }
 export async function llmsTxt(env) {
   const all = await directoryListings(env);
