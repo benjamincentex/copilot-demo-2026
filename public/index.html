@@ -388,6 +388,14 @@ body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset
 .gsearch{position:relative;order:5;flex:1 1 100%;max-width:none;margin:2px 0 0}
 .gsearch input{width:100%;font:inherit;font-size:16px;padding:11px 14px 11px 40px;border:1px solid var(--line);border-radius:999px;background:var(--surface);color:var(--ink)}
 .gsearch input:focus{outline:none;border-color:var(--oak);box-shadow:0 0 0 3px var(--oak-soft)}
+/* Clear (X) button in the search bars: shows only while there's text. Replaces the browser's own X, which phones often leave out. */
+.sfield{position:relative;flex:1 1 260px;min-width:0}
+.sclear{display:none;position:absolute;right:2px;top:50%;transform:translateY(-50%);width:44px;height:44px;place-items:center;padding:0;border:0;background:none;color:var(--muted);cursor:pointer;border-radius:50%}
+.sclear:hover{color:var(--ink)}.sclear:focus-visible{outline:2px solid var(--oak);outline-offset:-6px}
+input:not(:placeholder-shown)+.sclear{display:grid}
+.gsearch input,.sfield input{padding-right:46px}
+.sfield input{width:100%}
+.gsearch input::-webkit-search-cancel-button,.sfield input::-webkit-search-cancel-button{-webkit-appearance:none;appearance:none;display:none}
 .gsicon{position:absolute;left:15px;top:50%;transform:translateY(-50%);color:var(--muted);pointer-events:none}
 .gspanel{position:absolute;left:0;top:calc(100% + 6px);width:min(640px,100%);max-height:72vh;overflow:auto;background:var(--surface);border:1px solid var(--line);border-radius:14px;box-shadow:0 12px 36px rgba(42,34,25,.18);padding:8px;z-index:60}
 .gspanel h4{margin:10px 10px 4px;font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);font-family:var(--body)}
@@ -597,6 +605,7 @@ html{scroll-behavior:smooth}
   <div class="gsearch" role="search">
     <svg class="gsicon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
     <input id="gsq" type="search" placeholder="Search the site: groups, activities, events, Texas history, TEFA, law…" aria-label="Search the site" autocomplete="off" aria-controls="gsPanel" aria-expanded="false">
+    <button class="sclear" type="button" data-sclear="gsq" aria-label="Clear search"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" aria-hidden="true"><path d="M5 5l14 14M19 5 5 19"/></svg></button>
     <div id="gsPanel" class="gspanel" hidden></div>
   </div>
   <button class="sharebtn" type="button" data-sharepage aria-label="Share this page"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12M7 8l5-5 5 5"/><path d="M5 13v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6"/></svg><span>Share</span></button>
@@ -705,7 +714,7 @@ html{scroll-behavior:smooth}
   <div class="wrap">
     <div class="searchrow">
       <label class="label" for="q" hidden>Search</label>
-      <input id="q" type="search" placeholder="Search by name, subject or keyword, e.g. classical, nature, coding" autocomplete="off">
+      <div class="sfield"><input id="q" type="search" placeholder="Search by name, subject or keyword, e.g. classical, nature, coding" autocomplete="off"><button class="sclear" type="button" data-sclear="q" aria-label="Clear search"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" aria-hidden="true"><path d="M5 5l14 14M19 5 5 19"/></svg></button></div>
       <label for="typeSel" hidden>Type</label>
       <select id="typeSel" aria-label="Type">
         <option value="">All types</option>
@@ -1584,6 +1593,7 @@ function gsSearchAll(force,where){ const q=$("gsq").value.trim(); if(!q) return;
   const acts=L.filter(x=>!x.test&&qScore(x,q)>=0); const actFirst=acts.length&&acts.filter(x=>x.type==="activity").length>acts.length/2;
   state.q=q; $("q").value=q; go(where==="activity"?"/activities":where==="learn"?"/directory":where==="all"?"/directory?show=all":actFirst?"/activities":"/directory"); render(); }
 $("gsq").addEventListener("input",gsRender);
+document.addEventListener("click",e=>{ const b=e.target.closest("[data-sclear]"); if(!b) return; const i=$(b.dataset.sclear); i.value=""; i.dispatchEvent(new Event("input",{bubbles:true})); i.focus(); });
 $("gsq").addEventListener("focus",()=>{ if($("gsq").value.trim().length>=2) gsRender(); });
 $("gsq").addEventListener("keydown",e=>{
   const items=[...$("gsPanel").querySelectorAll("a")];
