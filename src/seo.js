@@ -340,7 +340,7 @@ const GUIDES = {
     desc: "How Texas Education Freedom Accounts (TEFA) work for homeschool families: the $2,000 yearly amount, what you can and can't spend it on, approved providers, and the 2027–28 application window (Dec 8, 2026 – Mar 4, 2027).",
     updated: "2026-12-29", faqMatch: /TEFA|cost/i },
   "texas-homeschool-law": { from: 'id="law"', to: 'id="tefa"', h1: "Texas homeschool law in plain language",
-    title: "Texas Homeschool Law 2026: Requirements, Withdrawing & New 2025 Laws (UIL, College) | CenTex Homeschool Hub",
+    title: "Texas Homeschool Law 2027: Requirements, Withdrawing & New 2025 Laws (UIL, College) | CenTex Homeschool Hub",
     desc: "What Texas homeschool law requires and what it doesn't: no registration, testing or teaching certificate, how to withdraw from public school, plus the 2025 laws on UIL access (SB 401), college admissions (HB 3041) and the Homeschool Freedom Act (HB 2674).",
     faqMatch: /legal|register|degree|tests|days|diplomas|sports/i },
 };
